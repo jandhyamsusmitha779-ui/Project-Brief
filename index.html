@@ -1,0 +1,1199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefReady: turn unclear project requests into clear briefs</title>
+<meta name="claude:search" content="BriefReady is a tool where you paste a vague project request and get an editable draft brief. It sorts the request into confirmed, unclear and missing items, quotes the original wording with marker highlights, and lists a deliverables checklist and prioritised client questions. Light interface built around a marked-up sheet of paper. Similar to a requirements checklist or scoping assistant.">
+<meta name="description" content="Paste a vague project request. Get a draft brief that separates confirmed requirements from unclear wording and missing decisions, with client questions.">
+<meta name="color-scheme" content="light">
+<style>
+:root{
+  --page:#eceff6;--paper:#ffffff;--ink:#0d1530;--muted:#58627a;--line:#d5dbe8;--soft:#f5f7fc;
+  --brand:#2340f5;--brand-ink:#fff;
+  --c:#0b8a67;--c-soft:#d6f4e8;--c-ink:#075f48;
+  --u:#b27a00;--u-soft:#ffe58a;--u-pale:#fff6d1;--u-ink:#6b4900;
+  --m:#cc2f6a;--m-soft:#ffdce8;--m-ink:#8d1b45;
+  --focus:#2340f5;
+  --serif:"Iowan Old Style","Charter","Palatino Linotype","Book Antiqua",Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 var(--sans)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:4px}
+.skip{position:absolute;left:-999px;top:8px;background:#fff;padding:8px 12px;border-radius:8px;z-index:50}
+.skip:focus{left:8px}
+button{font:inherit;cursor:pointer}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px}
+
+/* header and hero */
+.nav{display:flex;align-items:center;gap:10px;padding:18px 0}
+.mark{display:grid;gap:3px;width:26px}
+.mark i{display:block;height:6px;border-radius:2px}
+.mark i:nth-child(1){background:var(--c);width:100%}
+.mark i:nth-child(2){background:var(--u-soft);border-bottom:2px dashed var(--u);width:78%}
+.mark i:nth-child(3){background:var(--m-soft);border:1.5px solid var(--m);width:54%;height:6px}
+.nav b{font:700 1.25rem var(--serif);letter-spacing:-.01em}
+.hero{display:grid;gap:28px;padding:8px 0 28px;align-items:center}
+@media(min-width:900px){.hero{grid-template-columns:1.1fr .9fr;gap:56px;padding:28px 0 40px}}
+.hero h1{font:700 clamp(2rem,5.2vw,3.5rem)/1.06 var(--serif);letter-spacing:-.025em;margin:0 0 14px;max-width:15ch}
+.hero p.lead{font-size:1.1rem;color:var(--muted);margin:0 0 20px;max-width:46ch}
+.cta{display:inline-block;background:var(--brand);color:var(--brand-ink);text-decoration:none;border-radius:10px;padding:12px 20px;font-weight:600;min-height:44px}
+.cta:hover{filter:brightness(1.08)}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:22px 24px 20px;box-shadow:0 1px 0 var(--line),0 14px 30px -18px rgba(13,21,48,.35);position:relative}
+@media(min-width:900px){.sheet{transform:rotate(1.2deg)}}
+.sheet::before{content:"";position:absolute;left:36px;top:0;bottom:0;border-left:1px solid #f1b8c8;opacity:.0}
+.sheet .from{font:600 .78rem var(--sans);color:var(--muted);margin:0 0 6px}
+.sheet .msg{font:1.55rem/1.7 var(--serif);margin:0 0 16px}
+.sheet .notes{display:grid;gap:8px;margin:0;padding:12px 0 0;border-top:1px solid var(--line);list-style:none}
+.sheet .notes li{display:flex;gap:8px;align-items:baseline;font-size:.92rem}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;border-radius:5px;padding:1px 8px;white-space:nowrap}
+.tag.c{background:var(--c-soft);color:var(--c-ink)}
+.tag.u{background:var(--u-pale);color:var(--u-ink);box-shadow:inset 0 0 0 1px var(--u)}
+.tag.m{background:var(--m-soft);color:var(--m-ink)}
+
+/* marker highlights (shared by hero, source sheet, legend) */
+mark{color:inherit;padding:0 1px;background:none}
+mark.hl-c{background:linear-gradient(transparent 62%,#a9ecd2 62%);border-bottom:2px solid var(--c)}
+mark.hl-u{background:linear-gradient(transparent 50%,var(--u-soft) 50%);border-bottom:2px dashed var(--u)}
+#src mark{cursor:pointer;border-radius:2px}
+mark.active{outline:3px solid var(--focus);outline-offset:1px}
+
+/* panels */
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px;margin:0 0 20px}
+.panel h2{margin:0 0 4px;font:700 1.35rem var(--serif);letter-spacing:-.01em}
+.sub{margin:0 0 14px;color:var(--muted);font-size:.94rem;max-width:62ch}
+#start{scroll-margin-top:12px}
+label.big{display:block;font-weight:600;margin-bottom:6px}
+textarea#req{width:100%;min-height:160px;resize:vertical;padding:14px 16px;border:1.5px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);font:1.08rem/1.6 var(--serif)}
+textarea#req:focus{background:#fff;border-color:var(--brand);outline:0;box-shadow:0 0 0 3px rgba(35,64,245,.2)}
+.row{display:flex;gap:8px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:10px 0}
+.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.count{font-size:.86rem;color:var(--muted)}
+.btn{background:var(--brand);color:var(--brand-ink);border:0;border-radius:10px;padding:10px 18px;font-weight:600;min-height:44px}
+.btn:hover{filter:brightness(1.08)}
+.btn.secondary{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn.secondary:hover{border-color:var(--ink);filter:none}
+.chip{background:#fff;border:1.5px solid var(--line);border-radius:999px;color:var(--ink);padding:5px 13px;min-height:34px;font-size:.9rem}
+.chip:hover{border-color:var(--brand);color:var(--brand)}
+.err{color:var(--m-ink);background:var(--m-soft);border:1px solid var(--m);border-radius:10px;padding:8px 12px;margin:8px 0}
+.note{font-size:.88rem;color:var(--muted);margin:12px 0 0;max-width:70ch}
+details.about{margin-top:10px}
+details.about summary{cursor:pointer;font-weight:600;font-size:.92rem}
+
+/* results */
+#results{scroll-margin-top:8px}
+.tally{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 12px}
+.tile{display:block;text-decoration:none;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;border-top-width:5px}
+.tile.c{border-top-color:var(--c)}.tile.u{border-top-color:var(--u)}.tile.m{border-top-color:var(--m)}
+.tile b{display:block;font:700 2rem/1 var(--serif)}
+.tile span{font-size:.88rem;color:var(--muted)}
+.tile:hover{box-shadow:0 6px 16px -10px rgba(13,21,48,.5)}
+.verify{margin:0 0 14px;font-size:.92rem;color:var(--c-ink);font-weight:600}
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.jump a{font-size:.9rem;text-decoration:none;color:var(--ink);border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px}
+.jump a:hover{border-color:var(--brand);color:var(--brand)}
+.grid{display:grid;gap:20px;grid-template-columns:1fr}
+@media(min-width:960px){.grid{grid-template-columns:minmax(300px,.85fr) 1.4fr;align-items:start}.sticky{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+.paper{background:#fff;border:1px solid var(--line);border-radius:6px;padding:18px 20px;box-shadow:0 14px 30px -22px rgba(13,21,48,.45)}
+.paper h2{font:700 1.15rem var(--serif);margin:0 0 4px}
+.src{white-space:pre-wrap;overflow-wrap:anywhere;font:1.18rem/1.9 var(--serif);margin-top:10px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.84rem;color:var(--muted);margin:8px 0 0}
+.draft{display:inline-block;font:700 .72rem var(--sans);border:1.5px solid var(--u);color:var(--u-ink);background:var(--u-pale);border-radius:6px;padding:1px 8px;vertical-align:middle;margin-left:8px}
+
+.group{margin:22px 0 0;scroll-margin-top:12px}
+.group:first-child{margin-top:4px}
+.ghead{display:flex;align-items:center;gap:10px;margin-bottom:2px}
+.ghead h3{margin:0;font:700 1.1rem var(--serif)}
+.swatch{width:14px;height:14px;border-radius:3px;flex:none}
+.g-confirmed .swatch{background:var(--c)}
+.g-unclear .swatch{background:var(--u-soft);border-bottom:3px dashed var(--u);height:14px}
+.g-missing .swatch{background:var(--m-soft);border:2px solid var(--m)}
+.gcount{font-size:.82rem;font-weight:700;color:var(--muted)}
+.gdesc{margin:0 0 8px;color:var(--muted);font-size:.9rem}
+ul.items{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+li.item{padding:11px 14px 9px 14px;border-bottom:1px solid var(--line);border-left:5px solid var(--line)}
+li.item:last-child{border-bottom:0}
+li.item.k-confirmed{border-left-color:var(--c)}
+li.item.k-unclear{border-left-color:var(--u)}
+li.item.k-missing{border-left-color:var(--m)}
+li.item.flash{background:#eef1ff;box-shadow:inset 0 0 0 2px var(--focus)}
+li.empty{padding:12px 14px;color:var(--muted);font-style:italic;border:0}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:3px;min-height:0}
+.badge{font-size:.74rem;font-weight:700;border-radius:5px;padding:1px 8px}
+.b-confirmed{background:var(--c-soft);color:var(--c-ink)}
+.b-unclear{background:var(--u-pale);color:var(--u-ink);box-shadow:inset 0 0 0 1px var(--u)}
+.b-missing{background:var(--m-soft);color:var(--m-ink)}
+.b-info{background:var(--soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.editable{padding:3px 6px;margin:0 -6px;border-radius:6px;min-height:1.5em;outline-offset:0;font-size:1.02rem}
+.editable:hover{background:var(--soft)}
+.evidence{font-size:.86rem;color:var(--muted);margin-top:3px}
+.evidence q{color:var(--ink);font-family:var(--serif);font-style:italic;font-size:.95rem}
+.linkbtn{background:none;border:0;color:var(--brand);text-decoration:underline;padding:4px 2px;min-height:32px;font-size:.86rem}
+.tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.tools select,.tools button.t,.rowtools button{font:inherit;font-size:.84rem;border:1.5px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:3px 9px;min-height:32px}
+.tools button.t:hover,.rowtools button:hover,.tools select:hover{border-color:var(--ink)}
+.tools button:disabled{opacity:.4;cursor:default}
+.add{margin-top:8px}
+.add button{background:none;border:0;color:var(--brand);font-weight:600;padding:6px 2px;min-height:34px}
+.empty{color:var(--muted);font-style:italic;padding:6px 0}
+
+table.check{width:100%;border-collapse:collapse}
+table.check th{text-align:left;font-size:.8rem;color:var(--muted);font-weight:600;padding:4px 8px;border-bottom:2px solid var(--line)}
+table.check td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+table.check tr:last-child td{border-bottom:0}
+.cbox{width:22px;height:22px;accent-color:var(--c)}
+.pill{font-size:.76rem;font-weight:700;border-radius:999px;padding:2px 10px;white-space:nowrap;display:inline-block}
+.pill.ok{background:var(--c-soft);color:var(--c-ink)}
+.pill.tbc{background:var(--u-pale);color:var(--u-ink);box-shadow:inset 0 0 0 1px var(--u)}
+@media (max-width:620px){
+  table.check thead{display:none}
+  table.check tr{display:grid;grid-template-columns:30px 1fr;gap:2px 6px;padding:8px 0;border-bottom:1px solid var(--line)}
+  table.check td{border:0;padding:2px}
+  table.check td.tstatus,table.check td.tdetail,table.check td.tdel{grid-column:2}
+}
+ol.qs{list-style:none;margin:0;padding:0;counter-reset:q}
+li.q{display:grid;grid-template-columns:34px 1fr;gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--line);counter-increment:q}
+li.q:last-child{border-bottom:0}
+li.q .tools{grid-column:2;margin-top:0}
+li.q::before{content:counter(q);font:700 1.4rem/1.2 var(--serif);color:var(--muted);text-align:right}
+.pbadge{font-weight:800;font-size:.74rem;border-radius:5px;padding:1px 8px;margin-right:6px;vertical-align:2px}
+.pbadge.p1{background:var(--m-soft);color:var(--m-ink)}
+.pbadge.p2{background:var(--u-pale);color:var(--u-ink);box-shadow:inset 0 0 0 1px var(--u)}
+.pbadge.p3{background:var(--soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}
+.qtext{display:flex;gap:4px;align-items:baseline}
+.actionbar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px;display:flex;gap:6px;z-index:20;box-shadow:0 12px 30px -10px rgba(13,21,48,.45);max-width:calc(100vw - 20px)}
+.actionbar .btn{border-radius:999px;padding:8px 16px;min-height:40px;font-size:.92rem;white-space:nowrap}
+@media(max-width:480px){.actionbar .btn{padding:8px 11px;font-size:.84rem}}
+footer{padding:12px 0 110px;color:var(--muted);font-size:.85rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:10px;z-index:60;font-weight:600}
+
+/* ---- Professional theme ---- */
+:root{
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --serif:var(--sans);--round:var(--sans);
+  --page:#f6f7fb;--ink:#111827;--muted:#667085;--line:#e4e7ec;--soft:#f3f4f8;
+  --brand:#4f46e5;--focus:#4f46e5;
+}
+body{background:var(--page);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:none}
+.hero h1,.panel h2,.paper h2,.nav b,.ghead h3,.tile b,.sheet .msg{font-family:var(--sans);letter-spacing:-.02em}
+.nav b{color:var(--ink);font-weight:700;font-size:1.15rem}
+.mark i:nth-child(1){background:var(--brand)}
+.mark i:nth-child(2){background:#a5b4fc;border:0;width:78%}
+.mark i:nth-child(3){background:#e0e7ff;border:0;width:54%}
+.hero{padding:16px 0 36px}
+.hero h1{font-weight:700;color:var(--ink);max-width:17ch;font-size:clamp(2rem,4.6vw,3.2rem);line-height:1.1}
+.hero p.lead{color:var(--muted)}
+
+/* cards */
+.panel,.tile,.paper,.sheet{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px -16px rgba(16,24,40,.12);-webkit-backdrop-filter:none;backdrop-filter:none;transform:none}
+.panel::before,.panel::after,.tile::before,.sheet::before{content:none}
+.panel{padding:26px}
+.panel h2,.paper h2{font-weight:700;font-size:1.2rem}
+.sheet{padding:22px 24px}
+.sheet .msg{font-size:1.4rem;font-weight:600;line-height:1.6}
+.sheet .from{color:var(--muted)}
+
+/* highlights: no underlines, no yellow or green; neutral until selected */
+mark,mark.hl-c,mark.hl-u{background:#eceefe;border-bottom:0;border-radius:4px;padding:0;box-shadow:0 0 0 2px #eceefe;color:inherit;text-decoration:none}
+#src mark:hover{background:#dde1fd}
+mark.active{background:#c7cdfb;outline:0;box-shadow:0 0 0 2px #c7cdfb,0 0 0 4px #818cf8}
+.src{font:1.05rem/1.85 var(--sans);color:var(--ink)}
+.legend{color:var(--muted)}
+
+/* summary tiles */
+.tile{border-top:1px solid var(--line);padding:16px 18px;border-radius:16px}
+.tile b{font-weight:700;font-size:1.9rem}
+.tile span{color:var(--muted);font-weight:500;display:flex;align-items:center;gap:8px}
+.tile span::before{content:"";width:9px;height:9px;border-radius:50%;background:#98a2b3}
+.tile.c span::before{background:#12b76a}.tile.u span::before{background:#f79009}.tile.m span::before{background:#f04438}
+.tile.c b,.tile.u b,.tile.m b{color:var(--ink)}
+.tile.c,.tile.u,.tile.m{border-top-color:var(--line)}
+.tile:hover{box-shadow:0 8px 24px -12px rgba(16,24,40,.25)}
+.verify{color:var(--muted);font-weight:500}
+
+/* groups and items */
+.swatch{width:10px;height:10px;border-radius:50%;border:0}
+.g-confirmed .swatch{background:#12b76a}.g-unclear .swatch{background:#f79009;height:10px}.g-missing .swatch{background:#f04438}
+.ghead h3{font-weight:700}
+ul.items{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:none}
+li.item,li.item.k-confirmed,li.item.k-unclear,li.item.k-missing{border-left:0;border-bottom:1px solid var(--line);padding:12px 16px 10px}
+li.item:last-child{border-bottom:0}
+li.item.flash{background:#eef0ff;box-shadow:inset 0 0 0 2px #818cf8}
+.badge,.tag,.pill,.pbadge{border-radius:999px;box-shadow:none;font-weight:600}
+.b-confirmed,.tag.c,.pill.ok{background:#ecfdf3;color:#067647}
+.b-unclear,.tag.u,.pill.tbc{background:#fffaeb;color:#93370d;box-shadow:none}
+.b-missing,.tag.m{background:#fef3f2;color:#b42318}
+.b-info{background:var(--soft);color:var(--muted);box-shadow:none}
+.draft{background:#eef0ff;color:var(--brand);border:0;border-radius:999px;font-weight:600}
+.evidence q{font-family:var(--sans);font-style:italic;font-size:.92rem}
+.pbadge.p1{background:#fef3f2;color:#b42318}.pbadge.p2{background:#fffaeb;color:#93370d;box-shadow:none}.pbadge.p3{background:var(--soft);color:var(--muted);box-shadow:none}
+li.q::before{font-family:var(--sans);color:#98a2b3;font-weight:600}
+
+/* controls */
+textarea#req{font:1.02rem/1.6 var(--sans);background:#fff;border:1px solid #d0d5dd;border-radius:12px;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+textarea#req:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(79,70,229,.15)}
+.btn,.cta{background:var(--brand);color:#fff;border:0;border-radius:10px;padding:10px 20px;font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.1)}
+.btn:hover,.cta:hover{background:#4338ca;filter:none}
+.btn.secondary{background:#fff;color:var(--ink);border:1px solid #d0d5dd;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.btn.secondary:hover{background:var(--soft);border-color:#d0d5dd}
+.chip,.jump a{background:#fff;border:1px solid #d0d5dd;border-radius:999px;color:var(--ink);font-weight:500;box-shadow:none}
+.chip:hover,.jump a:hover{background:var(--soft);color:var(--ink);border-color:#d0d5dd}
+.tools select,.tools button.t,.rowtools button{background:#fff;border:1px solid #d0d5dd;border-radius:8px;color:var(--ink);padding:3px 10px}
+.linkbtn,.add button{color:var(--brand);font-weight:600}
+.cbox{accent-color:#4f46e5}
+table.check th{color:var(--muted);border-bottom:1px solid var(--line)}
+.actionbar{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px -12px rgba(16,24,40,.3);-webkit-backdrop-filter:none;backdrop-filter:none}
+.actionbar .btn{border-radius:10px}
+.actionbar .btn.secondary{box-shadow:none}
+.toast{border-radius:10px;background:var(--ink)}
+
+/* ---- Auth ---- */
+body[data-view="auth"] #appview,body[data-view="auth"] #setupview,
+body[data-view="setup"] #appview,body[data-view="setup"] #authview,
+body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
+.authwrap{max-width:480px;padding-bottom:60px}
+.authcard{padding:28px}
+.authcard h1{font:700 1.7rem/1.2 var(--sans);letter-spacing:-.02em;margin:0 0 6px}
+.authcard h1:focus{outline:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:12px;padding:4px;margin:6px 0 16px;gap:4px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:9px 8px;font-weight:600;color:var(--muted);min-height:40px}
+.seg button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(16,24,40,.15)}
+.authform{display:grid;gap:6px}
+.authform[hidden]{display:none}
+.authform label{font-weight:600;font-size:.92rem;margin-top:8px}
+.authform input,.authform select{width:100%;font:inherit;font-size:1rem;padding:11px 14px;border:1px solid #d0d5dd;border-radius:10px;background:#fff;color:var(--ink);min-height:46px}
+.authform input:focus,.authform select:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 4px rgba(79,70,229,.15)}
+.authform input[aria-invalid="true"]{border-color:#f04438}
+.pwrow{position:relative}
+.pwrow input{padding-right:70px}
+.showpw{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--brand);font-weight:600;padding:8px 10px;min-height:36px}
+.autherr{min-height:0;color:#b42318;font-size:.92rem}
+.autherr:not(:empty){background:#fef3f2;border:1px solid #fda29b;border-radius:10px;padding:8px 12px;margin-top:6px}
+.btn.wide{width:100%;margin-top:10px}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:.88rem;margin:16px 0 6px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.skipsetup{justify-self:center;margin-top:4px}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:.92rem;color:var(--muted)}
+.who b{font:600 .92rem var(--sans);color:var(--ink)}
+.who button{background:#fff;border:1px solid #d0d5dd;border-radius:999px;padding:5px 14px;min-height:34px;font-weight:600;color:var(--ink)}
+.who button:hover{background:var(--soft)}
+.endspace{height:110px}
+</style>
+</head>
+<body data-view="auth">
+<a class="skip" href="#main">Skip to main content</a>
+<div id="authview">
+  <div class="wrap authwrap">
+    <div class="nav"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><b>BriefReady</b></div>
+    <section class="panel authcard" aria-labelledby="h-auth">
+      <h1 id="h-auth" tabindex="-1">Welcome to BriefReady</h1>
+      <p class="sub" id="auth-sub">Create an account to get started.</p>
+      <div class="seg" role="tablist" aria-label="Account">
+        <button type="button" role="tab" id="tab-up" aria-selected="true" aria-controls="form-up">Create account</button>
+        <button type="button" role="tab" id="tab-in" aria-selected="false" aria-controls="form-in">Log in</button>
+      </div>
+      <form id="form-up" class="authform" role="tabpanel" aria-labelledby="tab-up" novalidate>
+        <label for="up-email">Email</label>
+        <input id="up-email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <label for="up-pw">Password</label>
+        <div class="pwrow"><input id="up-pw" type="password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="showpw" data-for="up-pw" aria-label="Show password">Show</button></div>
+        <label for="up-pw2">Confirm password</label>
+        <div class="pwrow"><input id="up-pw2" type="password" autocomplete="new-password"><button type="button" class="showpw" data-for="up-pw2" aria-label="Show confirm password">Show</button></div>
+        <div class="autherr" id="err-up" role="alert"></div>
+        <button class="btn wide" type="submit" id="btn-up">Create account</button>
+      </form>
+      <form id="form-in" class="authform" role="tabpanel" aria-labelledby="tab-in" novalidate hidden>
+        <label for="in-email">Email</label>
+        <input id="in-email" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
+        <label for="in-pw">Password</label>
+        <div class="pwrow"><input id="in-pw" type="password" autocomplete="current-password"><button type="button" class="showpw" data-for="in-pw" aria-label="Show password">Show</button></div>
+        <div class="autherr" id="err-in" role="alert"></div>
+        <button class="btn wide" type="submit" id="btn-in">Log in</button>
+      </form>
+      <div class="or"><span>or</span></div>
+      <button class="btn secondary wide" type="button" id="guest">Continue as guest</button>
+      <p class="note">Accounts are saved only in this browser. Please do not reuse a real password.</p>
+    </section>
+  </div>
+</div>
+<div id="setupview">
+  <div class="wrap authwrap">
+    <div class="nav"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><b>BriefReady</b></div>
+    <section class="panel authcard" aria-labelledby="h-setup">
+      <h1 id="h-setup" tabindex="-1">Set up your account</h1>
+      <p class="sub">Your account is created. Tell us a little about you.</p>
+      <form id="form-setup" class="authform" novalidate>
+        <label for="su-name">Your name</label>
+        <input id="su-name" type="text" autocomplete="name" placeholder="e.g. Priya">
+        <label for="su-role">I mostly work as</label>
+        <select id="su-role">
+          <option value="Freelancer">A freelancer</option>
+          <option value="Small team">Part of a small team</option>
+          <option value="Agency">An agency or studio</option>
+          <option value="Other">Something else</option>
+        </select>
+        <div class="autherr" id="err-setup" role="alert"></div>
+        <button class="btn wide" type="submit">Finish setup</button>
+        <button class="linkbtn skipsetup" type="button" id="skip-setup">Skip for now</button>
+      </form>
+    </section>
+  </div>
+</div>
+<div id="appview">
+<div class="wrap">
+  <header class="nav"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><b>BriefReady</b><div class="who" id="who"></div></header>
+  <section class="hero" aria-labelledby="h-hero">
+    <div>
+      <h1 id="h-hero">Know what the client said, and what they didn't.</h1>
+      <a class="cta" href="#start">Paste a request</a>
+    </div>
+    <div class="sheet" aria-label="Example of a marked-up request">
+      <p class="from">Client message</p>
+      <p class="msg">Build a <mark class="hl-u">modern</mark> <mark class="hl-c">website</mark> <mark class="hl-u">quickly</mark>.</p>
+      <ul class="notes">
+        <li><span class="tag c">Confirmed</span><span>A website. Quote: “website”</span></li>
+        <li><span class="tag u">Unclear</span><span>“modern” has no style. “quickly” has no date.</span></li>
+        <li><span class="tag m">Missing</span><span>Pages, content, budget, definition of done</span></li>
+      </ul>
+    </div>
+  </section>
+</div>
+<div class="wrap">
+<main id="main">
+  <section class="panel" id="start" aria-labelledby="h-in">
+    <h2 id="h-in">Paste the client's request</h2>
+    <label class="big" for="req">Project request</label>
+    <textarea id="req" aria-describedby="count err" placeholder="e.g. Build a modern website quickly."></textarea>
+    <div class="row">
+      <span class="count" id="count">0 / 5000 characters (minimum 20)</span>
+      <div class="chips" role="group" aria-label="Sample requests">
+        <span class="count">Try a sample:</span>
+        <button class="chip" data-sample="0" type="button">Website</button>
+        <button class="chip" data-sample="1" type="button">Online store</button>
+        <button class="chip" data-sample="2" type="button">Messy email</button>
+      </div>
+    </div>
+    <div id="err" role="alert"></div>
+    <div class="chips">
+      <button class="btn" id="analyze" type="button">Draft the brief</button>
+      <button class="btn secondary" id="clear" type="button">Clear</button>
+    </div>
+    
+  </section>
+
+  <section id="results" hidden aria-labelledby="h-res">
+    <h2 id="h-res" class="sr">Results</h2>
+    <div class="tally" aria-label="Summary">
+      <a class="tile c" href="#g-confirmed"><b id="t-c">0</b><span>Confirmed</span></a>
+      <a class="tile u" href="#g-unclear"><b id="t-u">0</b><span>Unclear</span></a>
+      <a class="tile m" href="#g-missing"><b id="t-m">0</b><span>Missing</span></a>
+    </div>
+    <p class="verify" id="status" role="status" aria-live="polite"></p>
+    <nav class="jump" aria-label="Jump to section">
+      <a href="#h-brief">Brief</a><a href="#h-check">Checklist</a><a href="#h-q">Questions</a>
+    </nav>
+    <div class="grid">
+      <aside class="paper sticky" aria-labelledby="h-src">
+        <h2 id="h-src">Original request</h2>
+        <p class="legend">Highlighted words are quoted from the request.</p>
+        <div class="src" id="src" aria-label="Original request with highlights"></div>
+        <p class="note">Select an item to see its words highlighted here.</p>
+      </aside>
+      <div>
+        <section class="panel" aria-labelledby="h-brief">
+          <h2 id="h-brief">Draft brief <span class="draft">Draft</span></h2>
+          <div id="brief"></div>
+        </section>
+        <section class="panel" aria-labelledby="h-check">
+          <h2 id="h-check">Deliverables checklist</h2>
+          <div id="checklist"></div>
+        </section>
+        <section class="panel" aria-labelledby="h-q">
+          <h2 id="h-q">Questions for the client</h2>
+          <p class="sub">P1 blocks scope or estimate. P2 affects design or content. P3 can follow later.</p>
+          <div id="questions"></div>
+        </section>
+      </div>
+    </div>
+    <div class="actionbar" role="group" aria-label="Copy and download">
+      <button class="btn" id="copyBrief" type="button">Copy brief</button>
+      <button class="btn secondary" id="copyQs" type="button">Copy questions</button>
+      <button class="btn secondary" id="dl" type="button">Download</button>
+    </div>
+  </section>
+</main>
+<div class="endspace" aria-hidden="true"></div>
+</div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+/* BriefReady engine: rule-based, deterministic, runs fully in the browser.
+   Every Confirmed item is built from an exact slice of the pasted text,
+   then re-verified, so a Confirmed item can never lack a real quote. */
+var BriefEngine = (function () {
+  'use strict';
+
+  var MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+  var NUMW = 'a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fourteen|\\d+';
+  var DAYS = 'monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight';
+
+  // ---- Deliverables (what is to be built or delivered) ----
+  var DELIV = [
+    { id: 'ecommerce', re: /\be-?commerce\b(?:\s+(?:web ?site|store|platform|shop))?|\bonline\s+(?:shop|store)\b|\bweb ?shop\b|\bwebstore\b/i, text: 'An online store (e-commerce) is requested', row: 'Online store (e-commerce)' },
+    { id: 'landing', re: /\blanding pages?\b/i, text: 'A landing page is requested', row: 'Landing page' },
+    { id: 'portfolio', re: /\bportfolio(?:\s+(?:web ?site|site))?\b/i, text: 'A portfolio is requested', row: 'Portfolio' },
+    { id: 'webapp', re: /\bweb ?apps?\b|\bweb application\b|\bsaas\b/i, text: 'A web application is requested', row: 'Web application' },
+    { id: 'website', re: /\bweb ?sites?\b|\bwebpage\b/i, text: 'A website is requested', row: 'Website' },
+    { id: 'mobileapp', re: /\b(?:mobile|android|ios|iphone|native)\s+apps?\b|(?<!web )\bapps?\b(?!\s*store)/i, text: 'A mobile app is requested', row: 'Mobile app' },
+    { id: 'dashboard', re: /\bdashboards?\b/i, text: 'A dashboard is requested', row: 'Dashboard' },
+    { id: 'logo', re: /\blogos?\b/i, text: 'A logo is requested', row: 'Logo' },
+    { id: 'brand', re: /\bbrand(?:ing)?\s+(?:identity|guidelines?|kit|design)\b|\bbranding\b/i, text: 'Branding / brand identity is requested', row: 'Brand identity' },
+    { id: 'print', re: /\b(?:poster|flyer|brochure|banner|business card|leaflet)s?\b/i, text: 'A printed or graphic piece is requested', row: 'Poster / flyer / print piece' },
+    { id: 'video', re: /\b(?:(?:promo|explainer|intro) )?videos?\b|\banimations?\b|\breels?\b/i, text: 'A video or animation is requested', row: 'Video / animation' },
+    { id: 'social', re: /\bsocial media\b|\binstagram\b|\bfacebook\b|\blinkedin\b|\btiktok\b|\byoutube\b/i, text: 'Social media work is requested', row: 'Social media work' },
+    { id: 'chatbot', re: /\bchat ?bots?\b|\bai (?:assistant|agent|tool|bot)\b/i, text: 'A chatbot / AI assistant is requested', row: 'Chatbot / AI assistant' }
+  ];
+
+  // ---- Features (things it must do) ----
+  var FEAT = [
+    { id: 'payment', re: /\bpayments?(?:\s+(?:options?|methods?|gateway|system|integration))?\b|\bcheckout\b|\bpay(?:ing)? online\b/i, text: 'Online payment is required', row: 'Payment options' },
+    { id: 'onlineorder', re: /\b(?:order|ordering|buy|purchase)\b[^.!?\n]{0,30}\bonline\b|\bonline\s+(?:order(?:s|ing)?|booking)\b/i, text: 'Customers must be able to order online', row: 'Online ordering' },
+    { id: 'login', re: /\b(?:log ?in|sign ?up|sign ?in|user accounts?|registration|authentication|member area)\b/i, text: 'User sign-in / accounts are required', row: 'User accounts and sign-in' },
+    { id: 'booking', re: /\b(?:bookings?|appointments?|reservations?|scheduling)\b/i, text: 'Booking / appointments are required', row: 'Booking feature' },
+    { id: 'contact', re: /\bcontact (?:form|us)\b/i, text: 'A contact form is required', row: 'Contact form' },
+    { id: 'search', re: /\bsearch (?:bar|function(?:ality)?|feature|filters?)\b/i, text: 'Search is required', row: 'Search' },
+    { id: 'cart', re: /\b(?:shopping )?cart\b/i, text: 'A shopping cart is required', row: 'Shopping cart' },
+    { id: 'admin', re: /\badmin(?:istrator)?\s+(?:panel|dashboard|area|login|access)\b/i, text: 'An admin area is required', row: 'Admin area' },
+    { id: 'cms', re: /\bcms\b|\bcontent management\b/i, text: 'Content management (CMS) is required', row: 'Content management (CMS)' },
+    { id: 'newsletter', re: /\bnewsletter\b|\bemail (?:sign-?up|subscription)s?\b/i, text: 'A newsletter / email sign-up is required', row: 'Newsletter sign-up' },
+    { id: 'gallery', re: /\b(?:photo |image )?gallery\b/i, text: 'A gallery is required', row: 'Gallery' },
+    { id: 'blog', re: /\bblog\b/i, text: 'A blog is required', row: 'Blog' },
+    { id: 'multilingual', re: /\bmulti-?lingual\b|\bmultiple languages\b|\bbilingual\b|\btranslations?\b/i, text: 'More than one language is required', row: 'Multiple languages' },
+    { id: 'seo', re: /\bseo\b/i, text: 'SEO is required', row: 'SEO' },
+    { id: 'analytics', re: /\banalytics\b/i, text: 'Analytics is required', row: 'Analytics' },
+    { id: 'livechat', re: /\blive chat\b/i, text: 'Live chat is required', row: 'Live chat' },
+    { id: 'notifications', re: /\b(?:push )?notifications?\b/i, text: 'Notifications are required', row: 'Notifications' },
+    { id: 'tracking', re: /\b(?:delivery|order|shipment)\s+tracking\b/i, text: 'Order / delivery tracking is required', row: 'Order tracking' },
+    { id: 'responsive', re: /\bmobile[- ]friendly\b|\bresponsive\b/i, text: 'It must work on mobile screens', row: 'Mobile-friendly layout' }
+  ];
+
+  // ---- Vague wording (flagged by a curated list, independent of any AI) ----
+  var VAGUE = [
+    { key: 'usability', cat: 'usability', p: 2, re: /\b(?:easy to use|simple to use|user[- ]friendly|intuitive|seamless|smooth|convenient|easy)\b/i,
+      why: 'Ease of use cannot be tested as worded.', q: function (w) { return 'How would you tell that it is “' + w + '”? Which tasks should a first-time user be able to do without help?'; } },
+    { key: 'design-modern', cat: 'design', p: 2, re: /\b(?:modern|latest|trendy|up[- ]to[- ]date|contemporary)\b/i,
+      why: 'A style word, but no style is given. People picture different things.', q: function (w) { return 'What does “' + w + '” mean to you? Can you share two or three examples you like?'; } },
+    { key: 'design-simple', cat: 'design', p: 2, re: /\b(?:simple|clean|minimal(?:ist)?|plain)\b/i,
+      why: 'Open to interpretation; it does not say what to include or leave out.', q: function (w) { return 'What does “' + w + '” mean here, for example what should be left out?'; } },
+    { key: 'design-subjective', cat: 'design', p: 2, re: /\b(?:nice|beautiful|attractive|pretty|cool|stylish|sleek|premium|elegant|catchy|professional|polished|awesome|amazing|stunning|eye-catching|creative|unique|fresh)\b/i,
+      why: 'Subjective; there is nothing concrete to design or test against.', q: function (w) { return 'What would make it “' + w + '” for you? Any examples or brand colours to follow?'; } },
+    { key: 'timeline', cat: 'timeline', p: 1, re: /\b(?:as soon as possible|a\.s\.a\.p\.?|asap|quickly|quick turnaround|quick|soon|urgent(?:ly)?|shortly|right away|immediately|fast|rush(?:ed)?|in no time|short notice|at the earliest|tight deadline)\b/i,
+      why: 'No date or milestone is given, so effort cannot be planned.', q: function (w) { return 'By what date do you need it? You wrote “' + w + '”. Is any part needed earlier?'; } },
+    { key: 'timeline-event', cat: 'timeline', p: 1, re: /\b(?:before|by|around|until|for)\s+(?:diwali|christmas|new year|eid|holi|ramadan|easter|thanksgiving|the launch|launch|summer|winter|the (?:holidays|festival|season|event|wedding|exam|conference))\b/i,
+      why: 'An event, not a calendar date.', q: function (w) { return 'What is the exact date behind “' + w + '”? Is there a fixed event or can it flex?'; } },
+    { key: 'budget', cat: 'budget', p: 1, re: /\b(?:cheap|affordable|low[- ]cost|inexpensive|(?:low|tight|limited|small|modest|flexible|reasonable)\s+budget|budget\s+(?:is|are|will be)\s+(?:low|tight|limited|small|modest|flexible|reasonable))\b/i,
+      why: 'Budget is described, not stated.', q: function (w) { return 'What budget range do you have in mind? “' + w + '” means different things to different people.'; } },
+    { key: 'hedge', cat: 'priority', p: 2, re: /\b(?:if possible|ideally|hopefully|maybe|perhaps|probably|would be nice|nice to have|optionally|if you can|might)\b/i,
+      why: 'Unclear whether this is required or optional.', q: function (w) { return 'You wrote “' + w + '”. Is this a must-have, a nice-to-have, or optional?'; } },
+    { key: 'quantity', cat: 'quantity', p: 2, re: /\b(?:a few|several|many|lots of|a bunch of|a couple of|numerous|some)\b/i,
+      why: 'No exact number, so the amount of work is unknown.', q: function (w) { return 'How many exactly? You wrote “' + w + '”.'; } },
+    { key: 'incomplete', cat: 'scope', p: 2, re: /\b(?:etc\.?|and so on|and more|stuff|things|something|whatever|anything|and similar)\b/i,
+      why: 'Leaves the scope open-ended.', q: function (w) { return 'What exactly is included in “' + w + '”? Please list everything that should be covered.'; } },
+    { key: 'quality', cat: 'quality', p: 2, re: /\b(?:robust|scalable|secure|reliable|high[- ]quality|best|optimi[sz]ed|powerful|flexible|state[- ]of[- ]the[- ]art|top[- ]notch|world[- ]class|high[- ]performance|engaging|interactive|dynamic|innovative|advanced)\b/i,
+      why: 'A quality claim with no way to measure it.', q: function (w) { return 'How would we measure “' + w + '”? What would be good enough for you?'; } },
+    { key: 'reference', cat: 'reference', p: 1, cs: true, re: /\b(?:like|similar to|as good as|inspired by|same as)\s+(?:the\s+)?[A-Z][\w&-]+(?:[ \t]+[A-Z][\w&-]+)?/,
+      why: 'A reference to another product; which parts to copy is not stated.',
+      q: function (w) { var n = w.replace(/^(?:like|similar to|as good as|inspired by|same as)\s+(?:the\s+)?/, ''); return 'Which parts of ' + n + ' do you want (features, look, flow)? Anything you do not want copied?'; } }
+  ];
+
+  var NEG = /\b(?:no|not|without|don'?t|do not|doesn'?t|does not|never|exclude|excluding|except|skip|nothing about)\b/gi;
+  var MODAL = /\b(?:must|should|need(?:s|ed)?|has to|have to|want(?:s|ed)?|would like|require[sd]?|looking for|please\s+(?:build|create|make|design|develop|add|include))\b/i;
+
+  var PAYMETHOD = /\b(?:stripe|paypal|razorpay|upi|paytm|credit|debit|cards?|cash on delivery|cod|apple pay|google pay|net ?banking|bank transfer|wallets?)\b/i;
+  var PLATFORMS = /\b(?:ios|android|iphone|cross[- ]platform|both platforms)\b/i;
+  var PRODUCTS = /\bproducts?\b|\bcatalog(?:ue)?\b|\binventory\b|\bitems\b/i;
+  var LANGS = /\b(?:english|hindi|telugu|tamil|kannada|malayalam|spanish|french|german|arabic|urdu|bengali|marathi)\b/i;
+
+  var DEADLINE_SPECIFIC = new RegExp(String.raw`\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:${MONTHS})\b(?:\s+\d{4})?|(?:${MONTHS})\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:by|before|on|until|due)\s+(?:next\s+|this\s+)?(?:${DAYS}|end of (?:the )?(?:day|week|month|year))|(?:within|in|after)\s+(?:${NUMW})\s*(?:-\s*)?(?:business\s+)?(?:hours?|days?|weeks?|months?)|(?:${NUMW})\s*(?:-\s*)?(?:business\s+)?(?:days?|weeks?|months?)\s+(?:deadline|turnaround|timeline))\b`, 'i');
+
+  // ---- Topics every brief needs; checked against a fixed list every time ----
+  var TOPICS = [
+    { id: 'deliverable', order: 1, p: 1, row: 'Deliverables list', rowDetail: 'What will be handed over',
+      applies: function (c) { return !c.hasAny; }, spec: null, mention: null,
+      missing: 'What exactly should be delivered', q: 'What exactly do you want delivered (for example a website, an app, design files or a document)?' },
+    { id: 'pages', order: 2, p: 1, row: 'Page list', rowDetail: 'Number and purpose of pages',
+      applies: function (c) { return c.hasWeb; },
+      spec: /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|single|multi)[- ]?(?:pages?|screens?)\b|\b(?:home|about|contact|services?|pricing|faq|gallery|team|testimonials?|products?|shop|blog)\s+pages?\b|\bone[- ]page\b|\bsingle[- ]page\b/i,
+      label: function (m) { return 'Page structure is stated'; },
+      mention: /\bpages\b/i, mentionText: 'Pages are mentioned but not listed',
+      missing: 'Number of pages and what each page is for',
+      q: 'How many pages do you need, and what should visitors be able to do on the site?' },
+    { id: 'features', order: 3, p: 1, row: 'Feature list', rowDetail: 'Must-have features',
+      applies: function (c) { return !c.hasWeb && (c.hasApp || c.ids.dashboard || c.ids.chatbot) && c.featureCount < 3; },
+      spec: null, mention: null,
+      missing: 'Full list of features (what users must be able to do)',
+      q: 'What must users be able to do? Please list the must-have features.' },
+    { id: 'design', order: 4, p: 2, row: 'Visual design direction', rowDetail: 'Style, colours, references', vagueCat: 'design',
+      applies: function (c) { return true; },
+      spec: /\b(?:colou?rs?|palette|brand colou?rs?|fonts?|style guide|figma|mock-?ups?|wireframes?|reference sites?|inspiration)\b/i,
+      label: function (m) { return 'Design direction is mentioned'; },
+      missing: 'Visual design direction (style, colours, references)',
+      q: 'Can you share examples of designs whose style you like, plus any brand colours or a logo?' },
+    { id: 'content', order: 5, p: 2, row: 'Text and images', rowDetail: 'Who supplies them',
+      applies: function (c) { return true; },
+      spec: /\b(?:content|copywriting|copy)\b|\b(?:provide|supply|send|write|give)\b[^.!?\n]{0,40}\b(?:text|images?|photos?|content|copy|logo|assets)\b|\b(?:text|images?|photos?|content)\b[^.!?\n]{0,30}\b(?:provided|supplied|ready|from me|from us)\b/i,
+      label: function (m) { return 'Content / assets are mentioned'; },
+      missing: 'Who provides the text, images and other content, and by when',
+      q: 'Who will provide the text and images, and by when?' },
+    { id: 'deadline', order: 7, p: 1, row: 'Delivery date', rowDetail: 'Exact date or milestones', vagueCat: 'timeline',
+      applies: function (c) { return true; },
+      spec: DEADLINE_SPECIFIC, label: function (m) { return 'A deadline is stated'; },
+      mention: /\b(?:deadline|due date|launch date|go[- ]live date|delivery date)\b/i, mentionText: 'A deadline is mentioned but no date is given',
+      missing: 'Delivery deadline or milestones', q: 'By what date do you need it? Is any part needed earlier?' },
+    { id: 'budget', order: 8, p: 1, row: 'Budget', rowDetail: 'Amount or range', vagueCat: 'budget',
+      applies: function (c) { return true; },
+      spec: /[$₹€£]\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|lakhs?|lacs?)\b)?|\b\d[\d,]*(?:\.\d+)?\s?(?:k|usd|inr|eur|gbp|rs|rupees|dollars|euros|lakhs?|lacs?)\b/i,
+      label: function (m) { return 'A budget amount is stated'; },
+      mention: /\bbudget\b/i, mentionText: 'A budget is mentioned but no amount is given',
+      missing: 'Budget or price range', q: 'What budget range do you have in mind?' },
+    { id: 'done', order: 9, p: 1, row: 'Acceptance criteria', rowDetail: 'What counts as done, and who approves',
+      applies: function (c) { return true; },
+      spec: /\b(?:acceptance criteria|definition of done|done when|complete when|considered (?:done|complete)|success (?:criteria|means)|sign[- ]?off|approve[sd]?|approval|final say|decision[- ]?maker|point of contact|reviewed? by)\b/i,
+      label: function (m) { return 'Acceptance or approval is mentioned'; },
+      missing: 'Definition of done, and who approves the work',
+      q: 'What must be true for you to consider the project complete, and who will approve it?' },
+    { id: 'audience', order: 10, p: 3, row: 'Target audience', rowDetail: 'Who it is for',
+      applies: function (c) { return true; },
+      spec: /\btarget (?:audience|users?|market|customers?)\b|\baudience\b|\baimed at\b|\bfor (?:our |my |the )?(?:customers|clients|students|members|patients|visitors|users|kids|children|teachers|parents|businesses)\b|\bso (?:that )?(?:customers|clients|users|people|visitors|students)\b/i,
+      label: function (m) { return 'Audience is mentioned'; },
+      missing: 'Main audience, and what they should achieve',
+      q: 'Who is the main audience, and what should they be able to achieve?' },
+    { id: 'tech', order: 11, p: 3, row: 'Platform, hosting and maintenance', rowDetail: 'Who handles it after launch',
+      applies: function (c) { return c.hasWeb || c.hasApp || c.ids.dashboard; },
+      spec: /\b(?:wordpress|shopify|wix|squarespace|webflow|react|angular|vue|next\.?js|django|laravel|php|node|python|flutter|react native|swift|kotlin|html|framer|woocommerce|magento|hosting|hosted|domain|ssl|maintenance|support (?:after|plan)|deploy(?:ment)?)\b/i,
+      label: function (m) { return 'Platform / hosting detail is mentioned'; },
+      missing: 'Platform, hosting, domain and maintenance',
+      q: 'Do you have a preferred platform or existing accounts, and who handles hosting, domain and maintenance after launch?' }
+  ];
+
+  // Extra questions that depend on what was requested (only ever asked, never assumed)
+  var CTX = [
+    { id: 'products', order: 6, p: 2, when: function (c, t) { return c.ids.ecommerce && !PRODUCTS.test(t); },
+      text: 'Product information: what is sold, how many, and who supplies the details', q: 'What products will be sold, and what information do you have for each?', row: 'Product information', rowDetail: 'Catalogue details and source' },
+    { id: 'paymethods', order: 6, p: 1, attach: function (c) { return c.ids.payment ? 'payment' : 'ecommerce'; }, when: function (c, t) { return (c.ids.ecommerce || c.ids.payment) && !PAYMETHOD.test(t); },
+      text: 'Specific payment methods', q: 'Which payment methods must be supported?', row: 'Payment methods', rowDetail: 'Which methods: To be confirmed', attachDetail: 'Which methods: To be confirmed' },
+    { id: 'orderflow', order: 6, p: 1, when: function (c, t) { return c.ids.onlineorder && !c.ids.payment && !PAYMETHOD.test(t); },
+      text: 'How orders are paid for and handled', q: 'After an order is placed, how should payment, confirmation and fulfilment work?', row: 'Order handling', rowDetail: 'Payment, confirmation and fulfilment' },
+    { id: 'platforms', order: 6, p: 1, attach: function () { return 'mobileapp'; }, when: function (c, t) { return c.ids.mobileapp && !PLATFORMS.test(t); },
+      text: 'Which platforms: iOS, Android or both', q: 'Which platforms must it run on (iOS, Android or both)?', row: 'Platforms', rowDetail: 'iOS / Android', attachDetail: 'Platforms: To be confirmed' },
+    { id: 'booking', order: 6, p: 2, when: function (c) { return c.ids.booking; },
+      text: 'What is booked, and who manages availability', q: 'What exactly can be booked, and who manages availability and cancellations?', row: 'Booking rules', rowDetail: 'What is booked and by whom' },
+    { id: 'login', order: 6, p: 2, when: function (c) { return c.ids.login; },
+      text: 'User roles and how people sign in', q: 'Which kinds of users exist, and how should they sign in?', row: 'User roles and sign-in', rowDetail: 'Roles and sign-in method' },
+    { id: 'logo', order: 6, p: 2, when: function (c) { return c.ids.logo || c.ids.brand; },
+      text: 'Number of concepts, revisions and file formats', q: 'How many logo concepts and revisions are included, and which file formats do you need?', row: 'Concepts, revisions, formats', rowDetail: 'Scope of the design work' },
+    { id: 'chatbot', order: 6, p: 1, when: function (c) { return c.ids.chatbot; },
+      text: 'What it should answer, and from which sources', q: 'What should the assistant answer, from which sources, and what should it refuse?', row: 'Assistant scope and sources', rowDetail: 'Questions, sources, limits' },
+    { id: 'dashboard', order: 6, p: 1, when: function (c) { return c.ids.dashboard; },
+      text: 'Data sources and the metrics to show', q: 'Which data sources and which metrics should the dashboard show?', row: 'Data sources and metrics', rowDetail: 'Sources and metrics' },
+    { id: 'video', order: 6, p: 2, when: function (c) { return c.ids.video; },
+      text: 'Length, format, and who supplies script and footage', q: 'How long should it be, in what format, and who provides the script and footage?', row: 'Video length, format, assets', rowDetail: 'Length, format, supplier' },
+    { id: 'social', order: 6, p: 1, when: function (c) { return c.ids.social; },
+      text: 'Which platforms, how many posts, how often', q: 'Which platforms, how many posts, and how often?', row: 'Platforms and posting plan', rowDetail: 'Platforms, volume, cadence' },
+    { id: 'print', order: 6, p: 2, when: function (c) { return c.ids.print; },
+      text: 'Size, print or digital use, and who supplies text and images', q: 'What size is it, will it be printed or used digitally, and who supplies the text and images?', row: 'Size and use', rowDetail: 'Size, print or digital' },
+    { id: 'blog', order: 6, p: 3, when: function (c) { return c.ids.blog; },
+      text: 'Who writes and publishes posts, and how often', q: 'Who will write and publish blog posts, and how often?', row: 'Blog content plan', rowDetail: 'Authors and frequency' },
+    { id: 'langs', order: 6, p: 2, when: function (c, t) { return c.ids.multilingual && !LANGS.test(t); },
+      text: 'Which languages are needed', q: 'Which languages are needed, and who provides the translations?', row: 'Languages', rowDetail: 'Which languages' }
+  ];
+
+  function normalize(s) {
+    return String(s).toLowerCase().replace(/[“”„‟]/g, '"').replace(/[‘’‚‛]/g, "'").replace(/\s+/g, ' ').trim();
+  }
+  function verifyQuote(text, quote) {
+    return !!quote && normalize(text).indexOf(normalize(quote)) !== -1;
+  }
+  function sentences(t) {
+    var out = [], re = /[^.!?\n]+[.!?]*/g, m;
+    while ((m = re.exec(t))) {
+      var lead = m[0].length - m[0].replace(/^\s+/, '').length;
+      var body = m[0].trim();
+      if (body) out.push({ s: m.index + lead, e: m.index + lead + body.length, t: body });
+    }
+    return out;
+  }
+  function overlaps(s, e, arr) {
+    for (var i = 0; i < arr.length; i++) if (s < arr[i][1] && e > arr[i][0]) return true;
+    return false;
+  }
+  function execOnce(re, text) {
+    var m = re.exec(text);
+    return m ? { s: m.index, e: m.index + m[0].length, q: m[0] } : null;
+  }
+
+  var seq = 0;
+  function analyze(text) {
+    var items = [];
+    var sents = sentences(text);
+    var taken = [];
+    var ctx = { ids: {}, hasWeb: false, hasApp: false, hasAny: false, featureCount: 0 };
+
+    function add(o) {
+      var it = { id: 'i' + (++seq), kind: 'confirmed', text: '', quote: '', ranges: [], why: '', question: '', p: 0, cat: '', group: '', attach: null, row: '', edited: false, unverified: false };
+      for (var k in o) it[k] = o[k];
+      items.push(it);
+      return it;
+    }
+    function negStart(s) {
+      var sent = null, i;
+      for (i = 0; i < sents.length; i++) if (s >= sents[i].s && s < sents[i].e) { sent = sents[i]; break; }
+      var from = Math.max(sent ? sent.s : 0, s - 30);
+      var seg = text.slice(from, s), last = null, m, re = new RegExp(NEG.source, 'gi');
+      while ((m = re.exec(seg))) last = m;
+      return last ? from + last.index : -1;
+    }
+
+    // 1. Deliverables and features
+    DELIV.concat(FEAT).forEach(function (d) {
+      var isDel = DELIV.indexOf(d) !== -1;
+      var m = execOnce(d.re, text);
+      if (!m) return;
+      if (isDel && overlaps(m.s, m.e, taken)) return;
+      var ns = negStart(m.s);
+      if (ns !== -1) {
+        var q = text.slice(ns, m.e);
+        add({ kind: 'unclear', group: 'negation', cat: 'negation', p: 2, text: 'Possible exclusion: “' + q + '”', quote: q, ranges: [[ns, m.e]],
+          why: 'A negative statement can be misread, so it is not treated as confirmed.',
+          question: 'You wrote “' + q + '”. Should this be left out completely, or only for now?' });
+        return;
+      }
+      if (isDel) taken.push([m.s, m.e]);
+      ctx.ids[d.id] = true;
+      if (!isDel) ctx.featureCount++;
+      add({ kind: 'confirmed', group: isDel ? 'deliverable' : 'feature', rowKey: d.id, row: d.row, text: d.text, quote: m.q, ranges: [[m.s, m.e]] });
+    });
+    ctx.hasWeb = !!(ctx.ids.website || ctx.ids.ecommerce || ctx.ids.portfolio || ctx.ids.webapp);
+    ctx.hasApp = !!ctx.ids.mobileapp;
+    ctx.hasAny = DELIV.some(function (d) { return ctx.ids[d.id]; });
+
+    // 2. Vague wording
+    var vagueTaken = [];
+    var vagueByCat = {};
+    VAGUE.forEach(function (v) {
+      var m = execOnce(v.re, text);
+      if (!m || overlaps(m.s, m.e, vagueTaken)) return;
+      vagueTaken.push([m.s, m.e]);
+      var it = add({ kind: 'unclear', group: 'vague', cat: v.cat, p: v.p, text: '“' + m.q + '” — ' + v.why, quote: m.q, ranges: [[m.s, m.e]], why: v.why, question: v.q(m.q) });
+      (vagueByCat[v.cat] = vagueByCat[v.cat] || []).push(it);
+    });
+
+    // 3. Topic checklist: stated, vague, or missing
+    var topicStatus = {};
+    TOPICS.forEach(function (t) {
+      if (!t.applies(ctx)) { topicStatus[t.id] = { s: 'n/a' }; return; }
+      var m = t.spec ? execOnce(t.spec, text) : null;
+      if (m) {
+        topicStatus[t.id] = { s: 'confirmed' };
+        add({ kind: 'confirmed', group: 'topic', text: t.label(m.q), quote: m.q, ranges: [[m.s, m.e]] });
+        return;
+      }
+      if (t.vagueCat && vagueByCat[t.vagueCat]) { topicStatus[t.id] = { s: 'unclear', word: vagueByCat[t.vagueCat][0].quote }; return; }
+      var mm = t.mention ? execOnce(t.mention, text) : null;
+      if (mm) {
+        topicStatus[t.id] = { s: 'unclear', word: mm.q };
+        add({ kind: 'unclear', group: 'mention', cat: t.id, p: t.p, text: t.mentionText + ': “' + mm.q + '”', quote: mm.q, ranges: [[mm.s, mm.e]], why: t.mentionText + '.', question: t.q });
+        return;
+      }
+      topicStatus[t.id] = { s: 'missing' };
+      add({ kind: 'missing', group: 'topic', cat: t.id, p: t.p, text: t.missing, question: t.q, row: t.row, rowDetail: t.rowDetail, order: t.order });
+    });
+
+    // 4. Context-specific questions (asked, never assumed)
+    CTX.forEach(function (c) {
+      if (!c.when(ctx, text)) return;
+      add({ kind: 'missing', group: 'ctx', cat: c.id, p: c.p, text: c.text, question: c.q, row: c.row, rowDetail: c.rowDetail, order: c.order, attach: c.attach ? c.attach(ctx) : null, attachDetail: c.attachDetail || '' });
+    });
+
+    // 5. Other stated requirements (sentences with "must / need / want ..." and no known item)
+    var extra = 0;
+    sents.forEach(function (s) {
+      if (extra >= 6 || !MODAL.test(s.t)) return;
+      var hasItem = items.some(function (it) { return it.kind === 'confirmed' && it.ranges.length && overlaps(it.ranges[0][0], it.ranges[0][1], [[s.s, s.e]]); });
+      var negated = items.some(function (it) { return it.group === 'negation' && overlaps(it.ranges[0][0], it.ranges[0][1], [[s.s, s.e]]); });
+      if (hasItem || negated || s.t.length < 12) return;
+      extra++;
+      add({ kind: 'confirmed', group: 'stated', text: 'Stated by client: ' + s.t, quote: s.t, ranges: [[s.s, s.e]] });
+    });
+
+    // 6. Evidence check: Confirmed needs a quote that really is in the text
+    items.forEach(function (it) {
+      if (it.kind === 'confirmed' && !verifyQuote(text, it.quote)) {
+        it.kind = 'unclear'; it.unverified = true; it.p = it.p || 2;
+        it.question = it.question || 'Please confirm: “' + it.text + '”.';
+      }
+    });
+
+    // 7. Checklist rows
+    var rows = [];
+    var scopeOpen = (topicStatus.pages && topicStatus.pages.s === 'missing') || (topicStatus.features && topicStatus.features.s === 'missing');
+    var rowByKey = {};
+    items.filter(function (i) { return i.kind === 'confirmed' && (i.group === 'deliverable' || i.group === 'feature'); }).forEach(function (i) {
+      var detail = '';
+      var r = { id: 'r' + (++seq), label: i.row, status: 'Confirmed', detail: detail, done: false, order: i.group === 'deliverable' ? 0 : 0.5 };
+      if (i.group === 'deliverable' && i.rowKey !== 'logo' && i.rowKey !== 'brand' && i.rowKey !== 'print' && i.rowKey !== 'video' && i.rowKey !== 'social' && scopeOpen) {
+        r.detail = (ctx.hasWeb ? 'Pages and features' : 'Features') + ': To be confirmed';
+      }
+      rowByKey[i.rowKey] = r;
+      rows.push(r);
+    });
+    TOPICS.forEach(function (t) {
+      var st = topicStatus[t.id];
+      if (!st || st.s === 'n/a' || st.s === 'confirmed') return;
+      rows.push({ id: 'r' + (++seq), label: t.row, status: 'To be confirmed', detail: st.s === 'unclear' ? 'Meaning of “' + st.word + '”' : t.rowDetail, done: false, order: t.order });
+    });
+    items.filter(function (i) { return i.group === 'ctx'; }).forEach(function (i) {
+      var target = i.attach && rowByKey[i.attach];
+      if (target && i.attachDetail) { target.detail = target.detail ? target.detail + '; ' + i.attachDetail : i.attachDetail; return; }
+      rows.push({ id: 'r' + (++seq), label: i.row, status: 'To be confirmed', detail: i.rowDetail, done: false, order: i.order });
+    });
+    rows.sort(function (a, b) { return a.order - b.order; });
+
+    // 8. Questions: P1 first; one timeline and one budget question only
+    var qs = [], seen = {};
+    items.filter(function (i) { return i.kind !== 'confirmed' && i.question; }).forEach(function (i) {
+      var key = (i.cat === 'timeline' || i.cat === 'budget') ? i.cat : i.id;
+      if (seen[key]) return;
+      seen[key] = 1;
+      qs.push({ id: 'q' + (++seq), p: i.p || 2, text: i.question, itemId: i.id, edited: false });
+    });
+    qs.sort(function (a, b) { return a.p - b.p; });
+
+    return { items: items, checklist: rows, questions: qs };
+  }
+
+  return { analyze: analyze, verifyQuote: verifyQuote, normalize: normalize, MIN: 20, MAX: 5000 };
+})();
+
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var SAMPLES = [
+    'Build a modern website quickly.',
+    'Build a modern e-commerce website quickly with payment options.',
+    "Hi! We run a small bakery and need an app so customers can order cakes online. It should look nice and be easy to use, like Zomato. We'd like to launch before Diwali if possible. No delivery tracking needed. Budget is low. Please do it asap."
+  ];
+  var $ = function (s) { return document.querySelector(s); };
+  var seq = 0;
+  var state = { text: '', items: [], checklist: [], questions: [], active: null };
+
+  function h(tag, attrs) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === 'class') e.className = attrs[k];
+      else if (k === 'text') e.textContent = attrs[k];
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] === true) e.setAttribute(k, '');
+      else if (attrs[k] !== false && attrs[k] != null) e.setAttribute(k, attrs[k]);
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c == null) continue;
+      e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    }
+    return e;
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(function () { t.hidden = true; }, 2200);
+  }
+
+  // ---------- input ----------
+  var req = $('#req');
+  function updateCount() {
+    var n = req.value.length;
+    $('#count').textContent = n + ' / ' + BriefEngine.MAX + ' characters (minimum ' + BriefEngine.MIN + ')';
+  }
+  req.addEventListener('input', updateCount);
+  document.querySelectorAll('[data-sample]').forEach(function (b) {
+    b.addEventListener('click', function () { req.value = SAMPLES[+b.getAttribute('data-sample')]; updateCount(); $('#err').textContent = ''; $('#err').className = ''; req.focus(); });
+  });
+  $('#clear').addEventListener('click', function () {
+    req.value = ''; updateCount(); setErr('');
+    $('#results').hidden = true; state = { text: '', items: [], checklist: [], questions: [], active: null }; req.focus();
+  });
+  function setErr(m) { var e = $('#err'); e.textContent = m; e.className = m ? 'err' : ''; }
+  $('#analyze').addEventListener('click', function () {
+    var t = req.value;
+    if (!t.trim()) { setErr('Please paste a project request first.'); req.focus(); return; }
+    if (t.trim().length < BriefEngine.MIN) { setErr('That is too short to review (' + t.trim().length + ' characters). Please paste at least ' + BriefEngine.MIN + '.'); req.focus(); return; }
+    if (t.length > BriefEngine.MAX) { setErr('That is too long (' + t.length + ' characters). The limit is ' + BriefEngine.MAX + '. Your text was kept; please shorten it.'); req.focus(); return; }
+    setErr('');
+    var r;
+    try { r = BriefEngine.analyze(t); } catch (e) { setErr('Something went wrong while reading the request. Your text is still here. Please try again.'); return; }
+    state = { text: t, items: r.items, checklist: r.checklist, questions: r.questions, active: null };
+    $('#results').hidden = false;
+    renderAll();
+    $('#status').focus && $('#status').setAttribute('tabindex', '-1');
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  // ---------- rendering ----------
+  function renderAll() { renderStatus(); renderSource(); renderBrief(); renderChecklist(); renderQuestions(); }
+
+  function renderStatus() {
+    var conf = state.items.filter(function (i) { return i.kind === 'confirmed' && i.quote && !i.edited; });
+    var ok = conf.filter(function (i) { return BriefEngine.verifyQuote(state.text, i.quote); }).length;
+    ['confirmed', 'unclear', 'missing'].forEach(function (k, n) {
+      $('#t-' + 'cum'.charAt(n)).textContent = state.items.filter(function (i) { return i.kind === k; }).length;
+    });
+    $('#status').textContent = conf.length ? '✔ ' + ok + ' of ' + conf.length + ' confirmed quotes verified in your text.' : '';
+  }
+
+  function renderSource() {
+    var box = $('#src'); box.textContent = '';
+    var t = state.text, cuts = {0: 1}; cuts[t.length] = 1;
+    var cover = [];
+    state.items.forEach(function (i) {
+      if (i.kind === 'missing' && !i.ranges.length) return;
+      i.ranges.forEach(function (r) { cuts[r[0]] = 1; cuts[r[1]] = 1; cover.push({ s: r[0], e: r[1], it: i }); });
+    });
+    var pts = Object.keys(cuts).map(Number).sort(function (a, b) { return a - b; });
+    for (var k = 0; k < pts.length - 1; k++) {
+      var s = pts[k], e = pts[k + 1], seg = t.slice(s, e);
+      if (!seg) continue;
+      var hit = cover.filter(function (c) { return c.s <= s && c.e >= e && c.it.kind !== 'missing'; });
+      if (!hit.length) { box.appendChild(document.createTextNode(seg)); continue; }
+      var firstConf = hit.filter(function (c) { return c.it.kind === 'confirmed'; })[0];
+      var main = firstConf || hit[0];
+      var isActive = hit.some(function (c) { return c.it.id === state.active; });
+      var m = h('mark', { class: (firstConf ? 'hl-c' : 'hl-u') + (isActive ? ' active' : ''), 'data-item': main.it.id, title: (firstConf ? 'Confirmed: ' : 'Unclear: ') + main.it.text, text: seg, tabindex: '0', role: 'button' });
+      (function (id) {
+        m.addEventListener('click', function () { focusItem(id); });
+        m.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); focusItem(id); } });
+      })(main.it.id);
+      box.appendChild(m);
+    }
+  }
+
+  function setActive(id) { state.active = id; renderSource(); }
+  function focusItem(id) {
+    setActive(id);
+    var li = document.querySelector('li.item[data-id="' + id + '"]');
+    if (li) {
+      li.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      li.classList.add('flash'); setTimeout(function () { li.classList.remove('flash'); }, 1200);
+    }
+  }
+  function showInSource(id) {
+    setActive(id);
+    var m = document.querySelector('#src mark.active');
+    if (m) m.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  var GROUPS = [
+    { k: 'confirmed', title: 'Confirmed', badge: '✔ Confirmed', desc: 'Stated in the request. Each item is tied to a quote from the original.' },
+    { k: 'unclear', title: 'Unclear', badge: '? Unclear', desc: 'Present, but open to interpretation. Resolve with the client.' },
+    { k: 'missing', title: 'Missing', badge: '✖ Missing', desc: 'Decisions the request does not address. Listed so the client can answer.' }
+  ];
+  var LABEL = { confirmed: '✔ Confirmed', unclear: '? Unclear', missing: '✖ Missing' };
+
+  function renderBrief() {
+    var root = $('#brief'); root.textContent = '';
+    GROUPS.forEach(function (g) {
+      var list = state.items.filter(function (i) { return i.kind === g.k; });
+      var ul = h('ul', { class: 'items', 'aria-label': g.title + ' items' });
+      if (!list.length) ul.appendChild(h('li', { class: 'item empty', text: g.k === 'confirmed' ? 'Nothing here is stated clearly enough to confirm.' : 'None found.' }));
+      list.forEach(function (it) { ul.appendChild(itemEl(it, list)); });
+      root.appendChild(h('div', { class: 'group g-' + g.k, id: 'g-' + g.k },
+        h('div', { class: 'ghead' }, h('span', { class: 'swatch', 'aria-hidden': 'true' }), h('h3', { text: g.title }), h('span', { class: 'gcount', text: String(list.length) })),
+        h('p', { class: 'gdesc', text: g.desc }),
+        ul,
+        h('div', { class: 'add' }, h('button', { type: 'button', text: '+ Add ' + g.title.toLowerCase() + ' item', onclick: function () { addItem(g.k); } }))
+      ));
+    });
+  }
+
+  function itemEl(it, list) {
+    var li = h('li', { class: 'item k-' + it.kind, 'data-id': it.id });
+    var badges = h('div', { class: 'badges' }, h('span', { class: 'badge b-' + it.kind, text: LABEL[it.kind] }));
+    if (it.kind !== 'confirmed' && it.p) badges.appendChild(h('span', { class: 'badge b-info', text: 'P' + it.p }));
+    if (it.unverified) badges.appendChild(h('span', { class: 'badge b-unclear', text: 'Unverified, please check' }));
+    var edBadge = h('span', { class: 'badge b-info', text: 'Edited by you' });
+    edBadge.hidden = !it.edited; badges.appendChild(edBadge);
+    li.appendChild(badges);
+    var tx = h('div', { class: 'editable', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Edit ' + it.kind + ' item', text: it.text });
+    tx.addEventListener('input', function () { it.text = tx.textContent; it.edited = true; edBadge.hidden = false; });
+    tx.addEventListener('paste', function (ev) { ev.preventDefault(); var d = (ev.clipboardData || window.clipboardData).getData('text'); document.execCommand('insertText', false, d); });
+    li.appendChild(tx);
+    if (it.quote) {
+      li.appendChild(h('div', { class: 'evidence' }, 'Quote: ', h('q', { text: it.quote }), ' ', h('button', { class: 'linkbtn', type: 'button', text: 'Show in request', onclick: function () { showInSource(it.id); } })));
+    } else if (it.kind === 'missing') {
+      li.appendChild(h('div', { class: 'evidence', text: 'Not stated in request' }));
+    } else if (it.edited || !it.quote) {
+      li.appendChild(h('div', { class: 'evidence', text: it.kind === 'confirmed' ? 'No quote: added or moved by you. Please check it against the request.' : '' }));
+    }
+    if (it.kind === 'unclear' && it.why && it.group !== 'mention') li.appendChild(h('div', { class: 'evidence', text: 'Why: ' + it.why }));
+    var sel = h('select', { 'aria-label': 'Move this item to another group' },
+      h('option', { value: '', text: 'Move to…' }),
+      GROUPS.filter(function (g) { return g.k !== it.kind; }).map(function (g) { return h('option', { value: g.k, text: g.title }); })[0],
+      GROUPS.filter(function (g) { return g.k !== it.kind; }).map(function (g) { return h('option', { value: g.k, text: g.title }); })[1]);
+    sel.addEventListener('change', function () { if (!sel.value) return; it.kind = sel.value; it.edited = true; it.unverified = false; renderAll(); });
+    var idx = list.indexOf(it);
+    li.appendChild(h('div', { class: 'tools' }, sel,
+      h('button', { class: 't', type: 'button', 'aria-label': 'Move up', text: '↑', disabled: idx === 0, onclick: function () { moveItem(it, -1); } }),
+      h('button', { class: 't', type: 'button', 'aria-label': 'Move down', text: '↓', disabled: idx === list.length - 1, onclick: function () { moveItem(it, 1); } }),
+      h('button', { class: 't', type: 'button', text: 'Delete', onclick: function () { state.items = state.items.filter(function (x) { return x !== it; }); renderAll(); toast('Item deleted'); } })));
+    li.addEventListener('focusin', function (ev) { if (ev.target === tx && it.ranges.length && state.active !== it.id) { state.active = it.id; renderSource(); } });
+    return li;
+  }
+  function moveItem(it, d) {
+    var same = state.items.filter(function (x) { return x.kind === it.kind; });
+    var j = state.items.indexOf(same[same.indexOf(it) + d]);
+    var i = state.items.indexOf(it);
+    if (j < 0) return;
+    state.items[i] = state.items[j]; state.items[j] = it; renderBrief();
+    var li = document.querySelector('li.item[data-id="' + it.id + '"] .tools button[aria-label="' + (d < 0 ? 'Move up' : 'Move down') + '"]'); if (li && !li.disabled) li.focus();
+  }
+  function addItem(kind) {
+    var it = { id: 'u' + (++seq), kind: kind, text: '', quote: '', ranges: [], why: '', question: '', p: 0, edited: true, unverified: false, group: 'user' };
+    state.items.push(it); renderBrief();
+    var ed = document.querySelector('li.item[data-id="' + it.id + '"] .editable'); if (ed) ed.focus();
+  }
+
+  function renderChecklist() {
+    var root = $('#checklist'); root.textContent = '';
+    var tb = h('tbody');
+    state.checklist.forEach(function (r) {
+      var cb = h('input', { type: 'checkbox', class: 'cbox', 'aria-label': 'Mark “' + r.label + '” as settled', checked: !!r.done });
+      cb.addEventListener('change', function () { r.done = cb.checked; });
+      var lab = h('div', { class: 'editable', contenteditable: 'true', role: 'textbox', 'aria-label': 'Deliverable or decision', text: r.label });
+      lab.addEventListener('input', function () { r.label = lab.textContent; });
+      var det = h('div', { class: 'editable', contenteditable: 'true', role: 'textbox', 'aria-label': 'Detail for ' + r.label, text: r.detail });
+      det.addEventListener('input', function () { r.detail = det.textContent; });
+      var st = h('span', { class: 'pill ' + (r.status === 'Confirmed' ? 'ok' : 'tbc'), text: r.status === 'Confirmed' ? '✔ Confirmed' : '… To be confirmed' });
+      var del = h('button', { type: 'button', 'aria-label': 'Remove ' + r.label, text: '✕', onclick: function () { state.checklist = state.checklist.filter(function (x) { return x !== r; }); renderChecklist(); } });
+      tb.appendChild(h('tr', null, h('td', null, cb), h('td', null, lab), h('td', { class: 'tstatus' }, st), h('td', { class: 'tdetail' }, det), h('td', { class: 'tdel rowtools' }, del)));
+    });
+    root.appendChild(h('table', { class: 'check' }, h('thead', null, h('tr', null, h('th', { text: 'Done' }), h('th', { text: 'Deliverable or decision' }), h('th', { text: 'Status' }), h('th', { text: 'Detail' }), h('th', { text: '' }))), tb));
+    if (!state.checklist.length) root.appendChild(h('p', { class: 'empty', text: 'No rows.' }));
+    root.appendChild(h('div', { class: 'add' }, h('button', { type: 'button', text: '+ Add row', onclick: function () { state.checklist.push({ id: 'r' + (++seq), label: 'New item', status: 'To be confirmed', detail: '', done: false }); renderChecklist(); } })));
+  }
+
+  function renderQuestions() {
+    var root = $('#questions'); root.textContent = '';
+    var ol = h('ol', { class: 'qs' });
+    state.questions.forEach(function (q) {
+      var sel = h('select', { 'aria-label': 'Priority' }, [1, 2, 3].map(function (n) { return h('option', { value: n, text: 'P' + n, selected: q.p === n }); })[0], h('option', { value: 2, text: 'P2', selected: q.p === 2 }), h('option', { value: 3, text: 'P3', selected: q.p === 3 }));
+      sel.addEventListener('change', function () { q.p = +sel.value; state.questions.sort(function (a, b) { return a.p - b.p; }); renderQuestions(); });
+      var tx = h('div', { class: 'editable', contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Question', text: q.text });
+      tx.addEventListener('input', function () { q.text = tx.textContent; q.edited = true; });
+      var del = h('button', { class: 't', type: 'button', text: 'Delete', 'aria-label': 'Delete this question', onclick: function () { state.questions = state.questions.filter(function (x) { return x !== q; }); renderQuestions(); } });
+      var link = q.itemId && state.items.some(function (i) { return i.id === q.itemId; }) ? h('button', { class: 'linkbtn', type: 'button', text: 'Show related item', onclick: function () { focusItem(q.itemId); } }) : null;
+      ol.appendChild(h('li', { class: 'q' }, h('div', { class: 'qtext' }, h('span', { class: 'pbadge p' + q.p, text: 'P' + q.p }), tx), h('div', { class: 'tools' }, sel, link, del)));
+    });
+    root.appendChild(ol);
+    if (!state.questions.length) root.appendChild(h('p', { class: 'empty', text: 'No open questions.' }));
+    root.appendChild(h('div', { class: 'add' }, h('button', { type: 'button', text: '+ Add question', onclick: function () { state.questions.push({ id: 'q' + (++seq), p: 2, text: '', itemId: null, edited: true }); renderQuestions(); var e = document.querySelectorAll('li.q .editable'); if (e.length) e[e.length - 1].focus(); } })));
+  }
+
+  // ---------- output ----------
+  function quoteLine(s) { return '“' + s.replace(/\s+/g, ' ') + '”'; }
+  function buildBrief() {
+    var L = [];
+    L.push('DRAFT PROJECT BRIEF (review before relying on or sending)');
+    L.push('');
+    L.push('ORIGINAL REQUEST');
+    L.push(quoteLine(state.text.trim()));
+    L.push('');
+    var map = { confirmed: 'CONFIRMED (stated in the request)', unclear: 'UNCLEAR (open to interpretation)', missing: 'MISSING (not stated in the request)' };
+    ['confirmed', 'unclear', 'missing'].forEach(function (k) {
+      L.push(map[k]);
+      var list = state.items.filter(function (i) { return i.kind === k && i.text.trim(); });
+      if (!list.length) L.push('- None');
+      list.forEach(function (i) {
+        var line = '- ' + i.text.trim().replace(/\n+/g, ' ');
+        if (k === 'confirmed' && i.quote && i.text.indexOf(i.quote) === -1) line += ' (quote: ' + quoteLine(i.quote) + ')';
+        if (i.edited) line += ' [edited by you]';
+        if (i.unverified) line += ' [unverified: please check]';
+        L.push(line);
+      });
+      L.push('');
+    });
+    L.push('DELIVERABLES CHECKLIST');
+    if (!state.checklist.length) L.push('- None');
+    state.checklist.forEach(function (r) { L.push('[' + (r.done ? 'x' : ' ') + '] ' + r.label.trim() + ' | ' + r.status + (r.detail.trim() ? ' | ' + r.detail.trim() : '')); });
+    L.push('');
+    L.push(questionsText());
+    return L.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+  function questionsText() {
+    var L = ['QUESTIONS FOR THE CLIENT'], n = 0;
+    var qs = state.questions.filter(function (q) { return q.text.trim(); });
+    if (!qs.length) return 'QUESTIONS FOR THE CLIENT\nNone';
+    [1, 2, 3].forEach(function (p) {
+      var g = qs.filter(function (q) { return q.p === p; });
+      if (!g.length) return;
+      L.push('Priority ' + p + (p === 1 ? ' (needed first)' : p === 2 ? ' (design and content)' : ' (can follow later)'));
+      g.forEach(function (q) { n++; L.push(n + '. ' + q.text.trim().replace(/\n+/g, ' ')); });
+    });
+    return L.join('\n');
+  }
+  function copy(text, okMsg) {
+    function fallback() {
+      var ta = h('textarea', { 'aria-hidden': 'true', style: 'position:fixed;left:-999px;top:0' }); ta.value = text; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
+      document.body.removeChild(ta); toast(ok ? okMsg : 'Copy failed. Please select the text and copy manually.');
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { toast(okMsg); }, fallback); else fallback();
+  }
+  $('#copyBrief').addEventListener('click', function () { copy(buildBrief(), 'Brief copied'); });
+  $('#copyQs').addEventListener('click', function () { copy(questionsText() + '\n', 'Questions copied'); });
+  $('#dl').addEventListener('click', function () {
+    var blob = new Blob([buildBrief()], { type: 'text/markdown' });
+    var a = h('a', { href: URL.createObjectURL(blob), download: 'draft-brief.md' }); document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    toast('Downloaded draft-brief.md');
+  });
+  updateCount();
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+  var USERS = 'briefready_users', SESSION = 'briefready_session';
+  var mem = { users: {}, session: '' };
+  function read(k, fb) { try { var v = localStorage.getItem(k); return v == null ? fb : v; } catch (e) { return fb; } }
+  function write(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  function remove(k) { try { localStorage.removeItem(k); } catch (e) { } }
+  function users() { try { return JSON.parse(read(USERS, '{}')) || {}; } catch (e) { return mem.users; } }
+  function saveUsers(u) { mem.users = u; write(USERS, JSON.stringify(u)); }
+  function getSession() { return read(SESSION, mem.session); }
+  function setSession(e) { mem.session = e; if (e) write(SESSION, e); else remove(SESSION); }
+
+  var $ = function (s) { return document.querySelector(s); };
+  function b64(buf) { var a = new Uint8Array(buf), s = ''; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function unb64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function canHash() { return !!(window.crypto && crypto.subtle && crypto.getRandomValues); }
+  function hash(pw, salt) {
+    var enc = new TextEncoder();
+    return crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: salt, iterations: 150000, hash: 'SHA-256' }, k, 256);
+    }).then(b64);
+  }
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  function setView(v, focusSel) {
+    document.body.setAttribute('data-view', v);
+    window.scrollTo(0, 0);
+    var el = $(focusSel || (v === 'auth' ? '#h-auth' : v === 'setup' ? '#h-setup' : '#h-hero'));
+    if (el) { if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); }
+    renderWho();
+  }
+  function renderWho() {
+    var w = $('#who'); w.textContent = '';
+    var email = getSession(), u = email && users()[email];
+    function btn(label, fn) { var b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', fn); return b; }
+    if (u) {
+      var n = document.createElement('span'); n.textContent = 'Hi, '; var b = document.createElement('b'); b.textContent = u.name || email; n.appendChild(b);
+      w.appendChild(n); w.appendChild(btn('Log out', function () { setSession(''); showAuth('in'); }));
+    } else {
+      var g = document.createElement('span'); g.textContent = 'Guest'; w.appendChild(g);
+      w.appendChild(btn('Sign in', function () { showAuth('in'); }));
+    }
+  }
+
+  // tabs
+  function showAuth(which) { selectTab(which); clearErrors(); setView('auth'); }
+  function selectTab(which) {
+    var up = which === 'up';
+    $('#tab-up').setAttribute('aria-selected', up); $('#tab-in').setAttribute('aria-selected', !up);
+    $('#form-up').hidden = !up; $('#form-in').hidden = up;
+    $('#auth-sub').textContent = up ? 'Create an account to get started.' : 'Log in to your account.';
+  }
+  $('#tab-up').addEventListener('click', function () { selectTab('up'); clearErrors(); });
+  $('#tab-in').addEventListener('click', function () { selectTab('in'); clearErrors(); });
+  document.querySelectorAll('.showpw').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var i = document.getElementById(b.getAttribute('data-for')), show = i.type === 'password';
+      i.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show';
+      b.setAttribute('aria-label', (show ? 'Hide' : 'Show') + (i.id === 'up-pw2' ? ' confirm password' : ' password'));
+    });
+  });
+  function clearErrors() {
+    ['err-up', 'err-in', 'err-setup'].forEach(function (id) { document.getElementById(id).textContent = ''; });
+    document.querySelectorAll('.authform input').forEach(function (i) { i.removeAttribute('aria-invalid'); });
+  }
+  function fail(errId, msg, inputId) {
+    document.getElementById(errId).textContent = msg;
+    var i = inputId && document.getElementById(inputId); if (i) { i.setAttribute('aria-invalid', 'true'); i.focus(); }
+  }
+
+  // create account
+  $('#form-up').addEventListener('submit', function (ev) {
+    ev.preventDefault(); clearErrors();
+    var email = $('#up-email').value.trim().toLowerCase(), pw = $('#up-pw').value, pw2 = $('#up-pw2').value;
+    if (!EMAIL.test(email)) return fail('err-up', 'Enter a valid email address, like you@example.com.', 'up-email');
+    if (pw.length < 8) return fail('err-up', 'Password must be at least 8 characters.', 'up-pw');
+    if (pw !== pw2) return fail('err-up', 'The two passwords do not match.', 'up-pw2');
+    if (users()[email]) return fail('err-up', 'An account with this email already exists. Log in instead.', 'up-email');
+    if (!canHash()) return fail('err-up', 'This browser cannot create accounts here. Continue as guest instead.');
+    var btn = $('#btn-up'); btn.disabled = true; btn.textContent = 'Creating account…';
+    var salt = crypto.getRandomValues(new Uint8Array(16));
+    hash(pw, salt).then(function (h) {
+      var u = users(); u[email] = { salt: b64(salt), hash: h, name: '', role: '', created: Date.now() }; saveUsers(u);
+      setSession(email); $('#form-up').reset(); $('#su-name').value = '';
+      setView('setup', '#h-setup');
+    }, function () { fail('err-up', 'Something went wrong creating the account. Please try again.'); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Create account'; });
+  });
+
+  // log in
+  $('#form-in').addEventListener('submit', function (ev) {
+    ev.preventDefault(); clearErrors();
+    var email = $('#in-email').value.trim().toLowerCase(), pw = $('#in-pw').value;
+    if (!EMAIL.test(email)) return fail('err-in', 'Enter a valid email address, like you@example.com.', 'in-email');
+    if (!pw) return fail('err-in', 'Enter your password.', 'in-pw');
+    var u = users()[email];
+    if (!u) return fail('err-in', 'Email or password is incorrect.', 'in-pw');
+    if (!canHash()) return fail('err-in', 'This browser cannot log in here. Continue as guest instead.');
+    var btn = $('#btn-in'); btn.disabled = true; btn.textContent = 'Logging in…';
+    hash(pw, unb64(u.salt)).then(function (h) {
+      if (h !== u.hash) return fail('err-in', 'Email or password is incorrect.', 'in-pw');
+      setSession(email); $('#form-in').reset();
+      if (!u.setup) { $('#su-name').value = ''; setView('setup', '#h-setup'); } else setView('app');
+    }, function () { fail('err-in', 'Something went wrong. Please try again.'); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Log in'; });
+  });
+
+  // setup
+  function finishSetup(save) {
+    var email = getSession(), all = users(), u = all[email];
+    if (u) { if (save) { u.name = $('#su-name').value.trim(); u.role = $('#su-role').value; } u.setup = true; all[email] = u; saveUsers(all); }
+    setView('app');
+  }
+  $('#form-setup').addEventListener('submit', function (ev) {
+    ev.preventDefault(); clearErrors();
+    if (!$('#su-name').value.trim()) return fail('err-setup', 'Enter your name, or choose Skip for now.', 'su-name');
+    finishSetup(true);
+  });
+  $('#skip-setup').addEventListener('click', function () { finishSetup(false); });
+
+  // guest
+  $('#guest').addEventListener('click', function () { setSession(''); setView('app'); });
+
+  // start: remembered session goes straight in
+  var s = getSession(), su = s && users()[s];
+  if (su) setView(su.setup ? 'app' : 'setup', null); else { setSession(''); renderWho(); document.body.setAttribute('data-view', 'auth'); }
+})();
+</script>
+</body>
+</html>
