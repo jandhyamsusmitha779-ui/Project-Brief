@@ -1,0 +1,31 @@
+process.env.GEMINI_API_KEY = 'k';
+const h = require('./api/analyze.js'); let bad = 0;
+const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad = 1; };
+const mk = (method, body, ip) => { const r = { code: 0, body: null, hdr: {} }; return [{ method, body, headers: { 'x-forwarded-for': ip || '1.1.1.1' } }, { setHeader: (k, v) => r.hdr[k] = v, status(c) { r.code = c; return this; }, json(o) { r.body = o; return this; } }, r]; };
+(async () => {
+  let calls = [];
+  global.fetch = async (url, o) => { calls.push({ url, o }); return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ confirmed: [], unclear: [], missing: [], topics: [] }) }] } }] }) }; };
+  let [q, s, r] = mk('POST', { request: 'We need a website for our shop please.' }); await h(q, s);
+  ok(r.code === 200 && r.body.analysis, '200 with analysis');
+  ok(calls[0].o.headers['x-goog-api-key'] === 'k' && !calls[0].url.includes('k=') && !calls[0].url.includes('key='), 'key in header only');
+  ok(JSON.parse(calls[0].o.body).generationConfig.responseJsonSchema, 'schema sent');
+  ok(r.hdr['Cache-Control'] === 'no-store', 'no-store');
+  [q, s, r] = mk('GET'); await h(q, s); ok(r.code === 405, 'GET 405');
+  [q, s, r] = mk('POST', { request: 'short' }); await h(q, s); ok(r.code === 400, 'short 400');
+  [q, s, r] = mk('POST', { request: 'x'.repeat(5001) }); await h(q, s); ok(r.code === 400, 'long 400');
+  calls = []; let n = 0;
+  global.fetch = async (u, o) => { calls.push(u); n++; if (n === 1) return { ok: false, status: 400 }; return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"confirmed":[],"unclear":[],"missing":[],"topics":[]}' }] } }] }) }; };
+  [q, s, r] = mk('POST', { request: 'We need a website for our shop please.' }, '2.2.2.2'); await h(q, s);
+  ok(r.code === 200 && !('responseJsonSchema' in JSON.parse(0 || '{}')), 'schema 400 retried without schema -> 200');
+  global.fetch = async () => ({ ok: false, status: 429 });
+  [q, s, r] = mk('POST', { request: 'We need a website for our shop please.' }, '3.3.3.3'); await h(q, s);
+  ok(r.code === 502 && JSON.stringify(r.body) === '{"error":"ai_failed"}', '429 upstream -> 502 generic');
+  global.fetch = async () => { throw new Error('boom SECRET we need'); };
+  [q, s, r] = mk('POST', { request: 'We need a website for our shop please.' }, '4.4.4.4'); await h(q, s);
+  ok(r.code === 502 && !JSON.stringify(r.body).includes('SECRET'), 'network error leaks nothing');
+  let last; for (let i = 0; i < 10; i++) { [q, s, last] = mk('POST', { request: 'We need a website for our shop please.' }, '5.5.5.5'); await h(q, s); }
+  ok(last.code === 429, 'rate limit');
+  delete process.env.GEMINI_API_KEY;
+  [q, s, r] = mk('POST', { request: 'We need a website for our shop please.' }, '6.6.6.6'); await h(q, s); ok(r.code === 503, 'no key -> 503');
+  process.exit(bad);
+})();

@@ -27,3 +27,20 @@ Everything runs in the browser. Pasted requests are never sent or stored. Accoun
 
 ## Limits
 Rule-based English only. A matching quote proves the words exist, not that they were understood correctly, so a person must review every draft. AI-assisted analysis is planned for Round 3.
+
+
+## AI-assisted analysis (optional)
+
+`api/analyze.js` is a Vercel serverless function that sends the request to Google's Gemini API
+with schema-constrained JSON output. The browser then re-checks every AI quote against the
+original text: an AI "Confirmed" item without a matching quote is downgraded to Unclear. If the
+AI is unavailable, the built-in rule engine runs instead.
+
+Deploy: keep `api/analyze.js` at the repo root, then in Vercel > Project > Settings >
+Environment Variables add `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, default
+`gemini-flash-latest`). Redeploy. Never put the key in the frontend or in Git.
+
+Privacy: with AI mode on, the pasted text goes to Google's Gemini API. With it off, nothing
+leaves the browser.
+
+Tests: `node test.js`, `node test_ai.js`, `node test_api.js`.

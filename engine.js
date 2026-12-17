@@ -203,15 +203,53 @@ var BriefEngine = (function () {
     return m ? { s: m.index, e: m.index + m[0].length, q: m[0] } : null;
   }
 
+
+  // ---- AI output handling: nothing from the AI is trusted until its quote is found in the text ----
+  function locate(text, q) {
+    if (!q) return null;
+    q = String(q).trim();
+    if (q.length < 2 || q.length > 400) return null;
+    var i = text.indexOf(q);
+    if (i >= 0) return [i, i + q.length];
+    i = text.toLowerCase().indexOf(q.toLowerCase());
+    if (i >= 0) return [i, i + q.length];
+    var esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+').replace(/["“”„]/g, '["“”„]').replace(/['‘’]/g, "['‘’]");
+    try { var m = new RegExp(esc, 'i').exec(text); if (m) return [m.index, m.index + m[0].length]; } catch (e) { }
+    return null;
+  }
+  function clean(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n); }
+  function pr(p) { p = parseInt(p, 10); return p >= 1 && p <= 3 ? p : 2; }
+  var TOPIC_IDS = {};
+  TOPICS.forEach(function (t) { TOPIC_IDS[t.id] = true; });
+  function sanitizeAI(ai) {
+    if (!ai || typeof ai !== 'object') return null;
+    var out = { confirmed: [], unclear: [], missing: [], topics: {} };
+    (Array.isArray(ai.confirmed) ? ai.confirmed : []).slice(0, 12).forEach(function (c) {
+      if (c && clean(c.text, 160) && clean(c.quote, 300)) out.confirmed.push({ text: clean(c.text, 160), quote: clean(c.quote, 300) });
+    });
+    (Array.isArray(ai.unclear) ? ai.unclear : []).slice(0, 8).forEach(function (u) {
+      if (u && clean(u.quote, 120) && clean(u.question, 240)) out.unclear.push({ quote: clean(u.quote, 120), why: clean(u.why, 200) || 'Open to interpretation.', question: clean(u.question, 240), p: pr(u.priority) });
+    });
+    (Array.isArray(ai.missing) ? ai.missing : []).slice(0, 6).forEach(function (m) {
+      if (m && clean(m.text, 160) && clean(m.question, 240)) out.missing.push({ text: clean(m.text, 160), question: clean(m.question, 240), p: pr(m.priority) });
+    });
+    (Array.isArray(ai.topics) ? ai.topics : []).forEach(function (t) {
+      if (t && TOPIC_IDS[t.id] && (t.status === 'stated' || t.status === 'vague' || t.status === 'missing')) out.topics[t.id] = { status: t.status, quote: clean(t.quote, 300) };
+    });
+    return out;
+  }
+
   var seq = 0;
-  function analyze(text) {
+  function analyze(text, aiRaw) {
+    TOPICS.forEach(function (t) { TOPIC_IDS[t.id] = true; });
+    var ai = sanitizeAI(aiRaw);
     var items = [];
     var sents = sentences(text);
     var taken = [];
     var ctx = { ids: {}, hasWeb: false, hasApp: false, hasAny: false, featureCount: 0 };
 
     function add(o) {
-      var it = { id: 'i' + (++seq), kind: 'confirmed', text: '', quote: '', ranges: [], why: '', question: '', p: 0, cat: '', group: '', attach: null, row: '', edited: false, unverified: false };
+      var it = { id: 'i' + (++seq), kind: 'confirmed', text: '', quote: '', ranges: [], why: '', question: '', p: 0, cat: '', group: '', attach: null, row: '', src: '', edited: false, unverified: false };
       for (var k in o) it[k] = o[k];
       items.push(it);
       return it;
@@ -269,7 +307,25 @@ var BriefEngine = (function () {
         add({ kind: 'confirmed', group: 'topic', text: t.label(m.q), quote: m.q, ranges: [[m.s, m.e]] });
         return;
       }
+      var at = ai && ai.topics[t.id];
+      if (at && at.status === 'stated') {
+        var sl = locate(text, at.quote);
+        if (sl) {
+          topicStatus[t.id] = { s: 'confirmed' };
+          add({ kind: 'confirmed', group: 'topic', src: 'ai', text: t.label ? t.label('') : t.row + ' is stated', quote: text.slice(sl[0], sl[1]), ranges: [sl] });
+          return;
+        }
+      }
       if (t.vagueCat && vagueByCat[t.vagueCat]) { topicStatus[t.id] = { s: 'unclear', word: vagueByCat[t.vagueCat][0].quote }; return; }
+      if (at && at.status === 'vague') {
+        var vl = locate(text, at.quote);
+        if (vl) {
+          var vq = text.slice(vl[0], vl[1]);
+          topicStatus[t.id] = { s: 'unclear', word: vq };
+          add({ kind: 'unclear', group: 'mention', src: 'ai', cat: t.id, p: t.p, text: t.row + ': “' + vq + '” is not specific enough', quote: vq, ranges: [vl], why: 'Mentioned, but not specific enough to act on.', question: t.q });
+          return;
+        }
+      }
       var mm = t.mention ? execOnce(t.mention, text) : null;
       if (mm) {
         topicStatus[t.id] = { s: 'unclear', word: mm.q };
@@ -297,6 +353,31 @@ var BriefEngine = (function () {
       add({ kind: 'confirmed', group: 'stated', text: 'Stated by client: ' + s.t, quote: s.t, ranges: [[s.s, s.e]] });
     });
 
+    // 5b. Extra items from the AI. Confirmed needs a located quote; otherwise it is only a question for the user
+    if (ai) {
+      ai.confirmed.forEach(function (c) {
+        var loc = locate(text, c.quote);
+        if (!loc) {
+          add({ kind: 'unclear', group: 'ai-unverified', src: 'ai', unverified: true, cat: 'aiunv' + (++seq), p: 2, text: c.text, why: 'The AI suggested this, but its quote was not found in your request.', question: 'Please confirm: “' + c.text + '”.' });
+          return;
+        }
+        var dupC = items.some(function (it) { return it.kind === 'confirmed' && it.ranges.length && overlaps(loc[0], loc[1], [it.ranges[0]]); });
+        if (dupC) return;
+        add({ kind: 'confirmed', group: 'ai', src: 'ai', text: c.text, quote: text.slice(loc[0], loc[1]), ranges: [loc] });
+      });
+      ai.unclear.forEach(function (u) {
+        var loc = locate(text, u.quote);
+        if (!loc) return;
+        var dupU = items.some(function (it) { return it.kind !== 'missing' && it.ranges.length && overlaps(loc[0], loc[1], [it.ranges[0]]) && it.kind === 'unclear'; });
+        if (dupU) return;
+        var q = text.slice(loc[0], loc[1]);
+        add({ kind: 'unclear', group: 'ai-unclear', src: 'ai', cat: 'aiu' + (++seq), p: u.p, text: '“' + q + '” — ' + u.why, quote: q, ranges: [loc], why: u.why, question: u.question });
+      });
+      ai.missing.forEach(function (m) {
+        add({ kind: 'missing', group: 'aimissing', src: 'ai', cat: 'aim' + (++seq), p: m.p, text: m.text, question: m.question, row: m.text.slice(0, 70), rowDetail: '', order: 6.5 });
+      });
+    }
+
     // 6. Evidence check: Confirmed needs a quote that really is in the text
     items.forEach(function (it) {
       if (it.kind === 'confirmed' && !verifyQuote(text, it.quote)) {
@@ -323,7 +404,7 @@ var BriefEngine = (function () {
       if (!st || st.s === 'n/a' || st.s === 'confirmed') return;
       rows.push({ id: 'r' + (++seq), label: t.row, status: 'To be confirmed', detail: st.s === 'unclear' ? 'Meaning of “' + st.word + '”' : t.rowDetail, done: false, order: t.order });
     });
-    items.filter(function (i) { return i.group === 'ctx'; }).forEach(function (i) {
+    items.filter(function (i) { return i.group === 'ctx' || i.group === 'aimissing'; }).forEach(function (i) {
       var target = i.attach && rowByKey[i.attach];
       if (target && i.attachDetail) { target.detail = target.detail ? target.detail + '; ' + i.attachDetail : i.attachDetail; return; }
       rows.push({ id: 'r' + (++seq), label: i.row, status: 'To be confirmed', detail: i.rowDetail, done: false, order: i.order });
@@ -340,9 +421,9 @@ var BriefEngine = (function () {
     });
     qs.sort(function (a, b) { return a.p - b.p; });
 
-    return { items: items, checklist: rows, questions: qs };
+    return { items: items, checklist: rows, questions: qs, usedAI: !!ai };
   }
 
-  return { analyze: analyze, verifyQuote: verifyQuote, normalize: normalize, MIN: 20, MAX: 5000 };
+  return { analyze: analyze, verifyQuote: verifyQuote, normalize: normalize, locate: locate, sanitizeAI: sanitizeAI, MIN: 20, MAX: 5000 };
 })();
 if (typeof module !== 'undefined') module.exports = BriefEngine;

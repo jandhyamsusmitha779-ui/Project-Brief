@@ -121,6 +121,11 @@ li.item.k-unclear{border-left-color:var(--u)}
 li.item.k-missing{border-left-color:var(--m)}
 li.item.flash{background:#eef1ff;box-shadow:inset 0 0 0 2px var(--focus)}
 li.empty{padding:12px 14px;color:var(--muted);font-style:italic;border:0}
+.aibox{margin:2px 0 12px}
+.aichk{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:.92rem;cursor:pointer}
+.aichk input{width:18px;height:18px;accent-color:#4f46e5}
+.ainote{margin:4px 0 0 26px;font-size:.82rem;color:#5b6070;max-width:60ch}
+.modeline{margin:2px 0 8px;font-size:.84rem;color:#5b6070}
 .badges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:3px;min-height:0}
 .badge{font-size:.74rem;font-weight:700;border-radius:5px;padding:1px 8px}
 .b-confirmed{background:var(--c-soft);color:var(--c-ink)}
@@ -379,6 +384,10 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
       </div>
     </div>
     <div id="err" role="alert"></div>
+    <div class="aibox">
+      <label class="aichk"><input type="checkbox" id="useai" checked> AI-assisted analysis</label>
+      <p class="ainote" id="ainote">AI mode sends this text to Google's Gemini API. Paste only non-sensitive text. Turn it off to keep everything in your browser.</p>
+    </div>
     <div class="chips">
       <button class="btn" id="analyze" type="button">Draft the brief</button>
       <button class="btn secondary" id="clear" type="button">Clear</button>
@@ -394,6 +403,7 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
       <a class="tile m" href="#g-missing"><b id="t-m">0</b><span>Missing</span></a>
     </div>
     <p class="verify" id="status" role="status" aria-live="polite"></p>
+    <p class="modeline" id="mode"></p>
     <nav class="jump" aria-label="Jump to section">
       <a href="#h-brief">Brief</a><a href="#h-check">Checklist</a><a href="#h-q">Questions</a>
     </nav>
@@ -489,13 +499,36 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
     if (t.trim().length < BriefEngine.MIN) { setErr('That is too short to review (' + t.trim().length + ' characters). Please paste at least ' + BriefEngine.MIN + '.'); req.focus(); return; }
     if (t.length > BriefEngine.MAX) { setErr('That is too long (' + t.length + ' characters). The limit is ' + BriefEngine.MAX + '. Your text was kept; please shorten it.'); req.focus(); return; }
     setErr('');
-    var r;
-    try { r = BriefEngine.analyze(t); } catch (e) { setErr('Something went wrong while reading the request. Your text is still here. Please try again.'); return; }
-    state = { text: t, items: r.items, checklist: r.checklist, questions: r.questions, active: null };
-    $('#results').hidden = false;
-    renderAll();
-    $('#status').focus && $('#status').setAttribute('tabindex', '-1');
-    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var btn = $('#analyze'), useAI = $('#useai').checked;
+    function finish(r, mode) {
+      state = { text: t, items: r.items, checklist: r.checklist, questions: r.questions, active: null };
+      $('#mode').textContent = mode;
+      $('#results').hidden = false;
+      renderAll();
+      $('#status').focus && $('#status').setAttribute('tabindex', '-1');
+      document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function rules() {
+      try { return BriefEngine.analyze(t); } catch (e) { setErr('Something went wrong while reading the request. Your text is still here. Please try again.'); return null; }
+    }
+    if (!useAI) { var r0 = rules(); if (r0) finish(r0, 'Analysis: built-in rules. Nothing left your browser.'); return; }
+    btn.disabled = true; btn.textContent = 'Analysing…';
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
+    fetch('api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: t }), signal: ctrl ? ctrl.signal : undefined })
+      .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
+      .then(function (j) {
+        if (!j || !j.analysis) throw new Error('shape');
+        var r = BriefEngine.analyze(t, j.analysis);
+        if (!r.usedAI) throw new Error('unusable');
+        return { r: r, mode: 'Analysis: AI-assisted, with every quote checked against your text.' };
+      })
+      .catch(function () {
+        var r = rules();
+        return r ? { r: r, mode: "AI analysis wasn't available, so the built-in rules were used." } : null;
+      })
+      .then(function (out) { if (out) finish(out.r, out.mode); })
+      .then(function () { clearTimeout(timer); btn.disabled = false; btn.textContent = 'Draft the brief'; });
   });
 
   // ---------- rendering ----------
@@ -578,6 +611,7 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
     var li = h('li', { class: 'item k-' + it.kind, 'data-id': it.id });
     var badges = h('div', { class: 'badges' }, h('span', { class: 'badge b-' + it.kind, text: LABEL[it.kind] }));
     if (it.kind !== 'confirmed' && it.p) badges.appendChild(h('span', { class: 'badge b-info', text: 'P' + it.p }));
+    if (it.src === 'ai') badges.appendChild(h('span', { class: 'badge b-info', text: 'AI-suggested' }));
     if (it.unverified) badges.appendChild(h('span', { class: 'badge b-unclear', text: 'Unverified, please check' }));
     var edBadge = h('span', { class: 'badge b-info', text: 'Edited by you' });
     edBadge.hidden = !it.edited; badges.appendChild(edBadge);
@@ -674,6 +708,7 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
       list.forEach(function (i) {
         var line = '- ' + i.text.trim().replace(/\n+/g, ' ');
         if (k === 'confirmed' && i.quote && i.text.indexOf(i.quote) === -1) line += ' (quote: ' + quoteLine(i.quote) + ')';
+        if (i.src === 'ai' && !i.edited) line += ' [AI-suggested]';
         if (i.edited) line += ' [edited by you]';
         if (i.unverified) line += ' [unverified: please check]';
         L.push(line);
