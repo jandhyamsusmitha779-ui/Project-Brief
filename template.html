@@ -121,6 +121,22 @@ li.item.k-unclear{border-left-color:var(--u)}
 li.item.k-missing{border-left-color:var(--m)}
 li.item.flash{background:#eef1ff;box-shadow:inset 0 0 0 2px var(--focus)}
 li.empty{padding:12px 14px;color:var(--muted);font-style:italic;border:0}
+.replybox{width:100%;min-height:110px;font:inherit;padding:12px;border:1px solid #d9dce5;border-radius:10px;background:#fff;color:inherit;resize:vertical;margin:6px 0 8px}
+#rerr{min-height:0;color:#9a3412;font-size:.9rem;margin-bottom:6px}
+#changes{margin-top:14px}
+#changes h3,#history h3{font-size:1rem;margin:14px 0 6px}
+#changes ul{margin:0 0 4px 18px;padding:0}
+#changes li{margin:3px 0}
+.chg-from{color:#5b6070}
+.hist{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #eceef4;font-size:.9rem}
+.hist .grow{flex:1;min-width:140px}
+.typebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 10px}
+.typebar label{font-weight:600;font-size:.92rem}
+.typebar select{font:inherit;padding:7px 10px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;color:inherit}
+.trow{display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.trow .editable{flex:1;min-width:0}
+.trow input{margin-top:5px;width:18px;height:18px;accent-color:#4f46e5}
+.trow button{background:none;border:0;color:#5b6070;cursor:pointer;padding:2px 6px;font-size:1rem}
 .aibox{margin:2px 0 12px}
 .aichk{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:.92rem;cursor:pointer}
 .aichk input{width:18px;height:18px;accent-color:#4f46e5}
@@ -378,9 +394,8 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
       <span class="count" id="count">0 / 5000 characters (minimum 20)</span>
       <div class="chips" role="group" aria-label="Sample requests">
         <span class="count">Try a sample:</span>
-        <button class="chip" data-sample="0" type="button">Website</button>
-        <button class="chip" data-sample="1" type="button">Online store</button>
-        <button class="chip" data-sample="2" type="button">Messy email</button>
+        <span id="chipbox" style="display:contents"></span>
+        <button class="chip" id="moreSamples" type="button" aria-expanded="false">More samples</button>
       </div>
     </div>
     <div id="err" role="alert"></div>
@@ -423,17 +438,44 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
           <h2 id="h-check">Deliverables checklist</h2>
           <div id="checklist"></div>
         </section>
+        <section class="panel" aria-labelledby="h-type">
+          <h2 id="h-type">Project checklist</h2>
+          <p class="sub">Standard points to settle for this kind of project. Edit, add or remove items, then save your version for next time.</p>
+          <div class="typebar">
+            <label for="ptype">Project type</label>
+            <select id="ptype"></select>
+            <span class="count" id="ptypeauto"></span>
+          </div>
+          <div id="tlist"></div>
+          <div class="chips">
+            <button class="chip" id="tsave" type="button">Save as my default</button>
+            <button class="chip" id="treset" type="button">Reset to standard</button>
+          </div>
+        </section>
         <section class="panel" aria-labelledby="h-q">
           <h2 id="h-q">Questions for the client</h2>
           <p class="sub">P1 blocks scope or estimate. P2 affects design or content. P3 can follow later.</p>
           <div id="questions"></div>
+        </section>
+        <section class="panel" aria-labelledby="h-reply">
+          <h2 id="h-reply">Client's reply</h2>
+          <label class="big" for="reply">Paste what the client answered</label>
+          <textarea id="reply" class="replybox" placeholder="Paste the client's answers here. Answered items move to Confirmed, with the new quote."></textarea>
+          <div id="rerr" role="alert"></div>
+          <div class="chips">
+            <button class="btn" id="applyReply" type="button">Apply reply</button>
+            <button class="chip" id="sampleReply" type="button">Try a sample reply</button>
+          </div>
+          <div id="changes" aria-live="polite"></div>
+          <div id="history"></div>
         </section>
       </div>
     </div>
     <div class="actionbar" role="group" aria-label="Copy and download">
       <button class="btn" id="copyBrief" type="button">Copy brief</button>
       <button class="btn secondary" id="copyQs" type="button">Copy questions</button>
-      <button class="btn secondary" id="dl" type="button">Download</button>
+      <button class="btn secondary" id="dl" type="button">Download Markdown</button>
+      <button class="btn secondary" id="pdf" type="button">Save as PDF</button>
     </div>
   </section>
 </main>
@@ -448,14 +490,103 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
 <script>
 (function () {
   'use strict';
-  var SAMPLES = [
-    'Build a modern website quickly.',
-    'Build a modern e-commerce website quickly with payment options.',
-    "Hi! We run a small bakery and need an app so customers can order cakes online. It should look nice and be easy to use, like Zomato. We'd like to launch before Diwali if possible. No delivery tracking needed. Budget is low. Please do it asap."
-  ];
+  var SAMPLE_SET = [
+  {
+    "l": "Website",
+    "t": "Build a modern website quickly.",
+    "r": "It is a website for my dental clinic with home, services, doctors and contact pages. By modern I mean a clean white and teal look. I need it in 3 weeks. Budget is $1,000. Patients should be able to book appointments.",
+    "more": 0
+  },
+  {
+    "l": "Online store",
+    "t": "Build a modern e-commerce website quickly with payment options.",
+    "r": "We sell sportswear. By modern I mean a clean white look with big photos. Customers pay by card or UPI. We need it live by 30 November. Budget is $2,000. The site is complete when a customer can order and pay, and I approve it. Our customers are men and women aged 18 to 35.",
+    "more": 0
+  },
+  {
+    "l": "Messy email",
+    "t": "Hi! We run a small bakery and need an app so customers can order cakes online. It should look nice and be easy to use, like Zomato. We'd like to launch before Diwali if possible. No delivery tracking needed. Budget is low. Please do it asap.",
+    "r": "We need to launch by 20 October, before Diwali. Budget is around $800. Customers should be able to browse cakes, pick a size and pay online with UPI. By easy to use we mean ordering in three taps. We like the Zomato look: red accent and big photos. We will send the cake photos this week.",
+    "more": 0
+  },
+  {
+    "l": "Law firm site",
+    "t": "We are a four-partner law firm in Hyderabad and need a new website to replace our current one. It should have a home page, practice areas, attorney profiles, a contact page and a blog. Visitors should be able to book a consultation online. The site should feel trustworthy and professional, and it must work well on mobile. We would like to launch by 15 March. Our budget is $3,000. Content will be provided by our team, and we need to be able to edit the blog ourselves.",
+    "r": "The project is complete when the site is live on our domain and all four partners have approved the pages. Our audience is individuals and small businesses in Hyderabad looking for legal help. We already own the domain and prefer WordPress so our staff can edit it. Our office manager will write and publish blog posts, about two a month.",
+    "more": 0
+  },
+  {
+    "l": "Gym app",
+    "t": "Our gym wants a mobile app for members on iOS and Android. Members should be able to book classes, see the weekly timetable, and get reminders before a class. Trainers need to see who has booked. We want it to feel energetic and easy to use. Payments are handled separately, so no payment features are needed. We would like a first version in 8 weeks.",
+    "r": "Budget is $6,000. The must-have features are class booking, the weekly timetable, reminders and a trainer attendance list. For style we like the Nike Training Club app: dark with bright orange. Our team will send the logo and photos next week. It is complete when members can book a class on iOS and Android and the trainers have approved it.",
+    "more": 0
+  },
+  {
+    "l": "Candle shop",
+    "t": "We sell handmade candles and want an online store. Customers should be able to browse products by category, add items to a cart, and pay with UPI or card. We need an admin area to add products and see orders. About 60 products at launch. Please make it clean and modern. Launch before the festive season if possible. Budget is around $2,500.",
+    "r": "Pages: home, shop, product page, cart, checkout, about and contact. The text and photos for all 60 products will come from us by 1 February. We need to launch by 20 October. The site is complete when a customer can place and pay for an order and we can see it in the admin area. Our customers are adults aged 25 to 45 buying gifts. By modern we mean plain white pages with big product photos.",
+    "more": 1
+  },
+  {
+    "l": "Product video",
+    "t": "We are launching a new project-management tool and need a 60 second product video for our website and social media. It should show the three main features: boards, reports and team chat. Voice-over in English with subtitles. We have our logo and brand colours. The tone should be friendly but professional. Final delivery by 30 January in MP4 for both 16:9 and square formats. Budget is $1,800.",
+    "r": "The video is for our website home page and LinkedIn. Our audience is team leads at small companies. We will send the script and screen recordings by 10 January. It is complete when our marketing lead approves the final cut. Two rounds of revisions are included.",
+    "more": 1
+  },
+  {
+    "l": "Portfolio site",
+    "t": "I am a freelance photographer and need a portfolio website to show my wedding and portrait work. It should have a home page with a gallery, an about page, a pricing page and a contact form. Photos should load fast and look great on phones. I want a simple, elegant style with a white background. I would like it live by 1 February. Budget is $900. I will send about 40 photos and my bio.",
+    "r": "The site is complete when I can upload new photos myself and I have approved the gallery. My audience is engaged couples aged 25 to 35 in Pune. I already own the domain and am happy with any hosting that is easy to manage. By elegant I mean thin fonts and lots of white space, like a printed photo album.",
+    "more": 1
+  },
+  {
+    "l": "Restaurant site",
+    "t": "We own a family restaurant and need a website with our menu, opening hours, location map and online table reservations. Customers should also be able to order takeaway online. We want the site to feel warm and welcoming. Please include photos of our dishes. We reopen on 1 March and want the site ready before then. Budget is around $2,000.",
+    "r": "The menu has about 60 dishes in 5 sections and changes every season, so our staff must be able to edit it. Takeaway orders are paid online by card. The site is complete when a guest can reserve a table and place a takeaway order, and the owner approves it. Our customers are local families and office workers. By warm we mean wood tones, soft yellow and real photos, not stock images.",
+    "more": 1
+  },
+  {
+    "l": "Landing page",
+    "t": "We need a landing page for our new budgeting tool that collects email sign-ups before launch. It should have a headline, three feature highlights, a short demo video and a sign-up form. The page should load quickly and look modern. We want to go live in 2 weeks. Budget is $600.",
+    "r": "Sign-ups go to Mailchimp. The page is complete when the form saves emails to Mailchimp and our founder approves it. The audience is people aged 22 to 35 who struggle to save. By modern we mean a dark blue background with a bright green button.",
+    "more": 1
+  },
+  {
+    "l": "Logo and branding",
+    "t": "We are opening a vegan cafe called Green Leaf and need a logo and basic branding. We need a logo, a colour palette, a font choice and a business card design. The look should be fresh and natural. We need the files before the opening on 10 April. Budget is $700.",
+    "r": "Please provide 3 logo concepts and 2 rounds of revisions. Files needed: PNG, SVG and a print-ready PDF. Our customers are health-conscious people aged 20 to 40. The work is complete when we approve the final logo and receive all files. By fresh we mean light green and cream with a leaf shape, no dark colours.",
+    "more": 1
+  },
+  {
+    "l": "Marketing campaign",
+    "t": "We need a 3-month social media campaign for our online furniture shop to increase sales. It should include 12 Instagram posts and 4 reels each month. We want the content to feel stylish and friendly. We will provide product photos. The campaign starts on 1 January. Budget is $1,500 per month.",
+    "r": "The goal is 20 percent more orders from Instagram by the end of March. Our audience is home owners aged 28 to 45 in big cities. Posts go out Monday, Wednesday and Friday. The work is complete when all content is delivered and approved each month. By stylish we mean muted earth tones and clean photos.",
+    "more": 1
+  },
+  {
+    "l": "Salon booking app",
+    "t": "A salon chain wants a mobile app for iOS and Android where customers can book appointments, choose a stylist and receive reminders. Staff need a calendar to see their bookings. The app should be simple and look premium. We would like to launch in 3 months. Budget is $12,000.",
+    "r": "Customers pay at the salon, so there are no online payments in version one. The app is complete when a customer can book and a stylist sees it in the calendar on both platforms, and we approve it. Our customers are women and men aged 20 to 50. By premium we mean black and gold with large photos. Our team will provide stylist photos and service prices.",
+    "more": 1
+  }
+];
+  var SAMPLES = SAMPLE_SET.map(function (s) { return s.t; });
+  var REPLIES = SAMPLE_SET.map(function (s) { return s.r; });
+  var lastSample = 0;
+  var chipbox = document.getElementById('chipbox');
+  SAMPLE_SET.forEach(function (s, i) {
+    var b = document.createElement('button'); b.className = 'chip'; b.type = 'button'; b.textContent = s.l; b.setAttribute('data-sample', i);
+    if (s.more) b.hidden = true;
+    chipbox.appendChild(b);
+  });
+  document.getElementById('moreSamples').addEventListener('click', function () {
+    var open = this.getAttribute('aria-expanded') !== 'true';
+    this.setAttribute('aria-expanded', open ? 'true' : 'false'); this.textContent = open ? 'Fewer samples' : 'More samples';
+    SAMPLE_SET.forEach(function (s, i) { if (s.more) chipbox.children[i].hidden = !open; });
+  });
   var $ = function (s) { return document.querySelector(s); };
   var seq = 0;
-  var state = { text: '', items: [], checklist: [], questions: [], active: null };
+  var state = { text: '', items: [], checklist: [], questions: [], active: null, versions: [], replies: 0 };
 
   function h(tag, attrs) {
     var e = document.createElement(tag);
@@ -486,11 +617,11 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
   }
   req.addEventListener('input', updateCount);
   document.querySelectorAll('[data-sample]').forEach(function (b) {
-    b.addEventListener('click', function () { req.value = SAMPLES[+b.getAttribute('data-sample')]; updateCount(); $('#err').textContent = ''; $('#err').className = ''; req.focus(); });
+    b.addEventListener('click', function () { lastSample = +b.getAttribute('data-sample'); req.value = SAMPLES[lastSample]; updateCount(); $('#err').textContent = ''; $('#err').className = ''; req.focus(); });
   });
   $('#clear').addEventListener('click', function () {
     req.value = ''; updateCount(); setErr('');
-    $('#results').hidden = true; state = { text: '', items: [], checklist: [], questions: [], active: null }; req.focus();
+    $('#results').hidden = true; state = { text: '', items: [], checklist: [], questions: [], active: null, versions: [], replies: 0 }; $('#changes').textContent = ''; req.focus();
   });
   function setErr(m) { var e = $('#err'); e.textContent = m; e.className = m ? 'err' : ''; }
   $('#analyze').addEventListener('click', function () {
@@ -499,23 +630,35 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
     if (t.trim().length < BriefEngine.MIN) { setErr('That is too short to review (' + t.trim().length + ' characters). Please paste at least ' + BriefEngine.MIN + '.'); req.focus(); return; }
     if (t.length > BriefEngine.MAX) { setErr('That is too long (' + t.length + ' characters). The limit is ' + BriefEngine.MAX + '. Your text was kept; please shorten it.'); req.focus(); return; }
     setErr('');
-    var btn = $('#analyze'), useAI = $('#useai').checked;
-    function finish(r, mode) {
-      state = { text: t, items: r.items, checklist: r.checklist, questions: r.questions, active: null };
-      $('#mode').textContent = mode;
+    var btn = $('#analyze');
+    btn.disabled = true; if ($('#useai').checked) btn.textContent = 'Analysing…';
+    analyse(t).then(function (out) {
+      btn.disabled = false; btn.textContent = 'Draft the brief';
+      if (!out) return;
+      state = { text: t, items: out.r.items, checklist: out.r.checklist, questions: out.r.questions, active: null, versions: [], replies: 0 };
+      state.mode = out.mode; $('#mode').textContent = out.mode;
+      snapshot('Original request');
+      setType(detectType(state.items, state.text), true);
       $('#results').hidden = false;
+      $('#changes').textContent = ''; $('#reply').value = ''; setRerr('');
       renderAll();
       $('#status').focus && $('#status').setAttribute('tabindex', '-1');
       document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    });
+  });
+
+  // Runs the AI (when ticked) or the built-in rules, and always falls back to the rules.
+  function analyse(t) {
     function rules() {
       try { return BriefEngine.analyze(t); } catch (e) { setErr('Something went wrong while reading the request. Your text is still here. Please try again.'); return null; }
     }
-    if (!useAI) { var r0 = rules(); if (r0) finish(r0, 'Analysis: built-in rules. Nothing left your browser.'); return; }
-    btn.disabled = true; btn.textContent = 'Analysing…';
+    if (!$('#useai').checked) {
+      var r0 = rules();
+      return Promise.resolve(r0 ? { r: r0, mode: 'Analysis: built-in rules. Nothing left your browser.' } : null);
+    }
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 25000);
-    fetch('api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: t }), signal: ctrl ? ctrl.signal : undefined })
+    return fetch('api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request: t }), signal: ctrl ? ctrl.signal : undefined })
       .then(function (res) { if (!res.ok) throw new Error('http ' + res.status); return res.json(); })
       .then(function (j) {
         if (!j || !j.analysis) throw new Error('shape');
@@ -527,12 +670,215 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
         var r = rules();
         return r ? { r: r, mode: "AI analysis wasn't available, so the built-in rules were used." } : null;
       })
-      .then(function (out) { if (out) finish(out.r, out.mode); })
-      .then(function () { clearTimeout(timer); btn.disabled = false; btn.textContent = 'Draft the brief'; });
+      .then(function (o) { clearTimeout(timer); return o; });
+  }
+
+  // ---------- project-type checklists ----------
+  var TYPES = {
+    website: { label: 'Website', items: ['Page list and what each page is for', 'Text and images: who provides them, and by when', 'Domain name and hosting: who owns and pays for them', 'Forms and where the messages go', 'Mobile phones and which browsers must work', 'Search visibility (SEO) and visitor analytics', 'Revision rounds and who gives the final approval', 'Launch day and handover (logins, training, backups)'] },
+    app: { label: 'Mobile app', items: ['Platforms: iPhone, Android or both', 'Must-have features for version 1', 'Sign-in and user accounts', 'Screens and design: who designs them', 'Backend, data and third-party services', 'Store accounts and who publishes the app', 'Devices and versions to test on', 'Support and updates after launch'] },
+    design: { label: 'Design work', items: ['Number of concepts', 'Number of revision rounds', 'File formats to deliver', 'Brand colours, fonts and reference examples', 'Sizes and print specifications', 'Who owns the final files and the usage rights', 'Timeline and approval steps'] },
+    video: { label: 'Video', items: ['Length and aspect ratio', 'Script and voice-over: who provides them', 'Footage and assets: who provides them', 'Music and licensing', 'Subtitles and languages', 'Revision rounds and who approves', 'Delivery format and where it will be published'] },
+    marketing: { label: 'Marketing', items: ['Goal and how success is measured', 'Target audience', 'Channels and how often to post', 'Amount of content each month', 'Who approves posts before they go out', 'Reporting: what and how often', 'Ad spend, kept separate from the fee', 'Brand voice and examples to follow'] },
+    other: { label: 'Other', items: ['Exact deliverables', 'Timeline and milestones', 'Budget and payment terms', 'Revision rounds and approvals', 'Who provides what', 'What happens after delivery'] }
+  };
+  var STORE_KEY = 'briefready_checklists', memStore = {};
+  function readSaved() { try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { return memStore; } }
+  function writeSaved(o) { memStore = o; try { localStorage.setItem(STORE_KEY, JSON.stringify(o)); } catch (e) { } }
+  function detectType(items, text) {
+    var ids = {}; items.forEach(function (i) { if (i.kind === 'confirmed' && i.rowKey) ids[i.rowKey] = 1; });
+    if (ids.social && /\b(?:campaign|marketing|posts?|followers|engagement)\b/i.test(text)) return 'marketing';
+    if (ids.website || ids.ecommerce || ids.portfolio || ids.landing || ids.webapp) return 'website';
+    if (ids.mobileapp) return 'app';
+    if (ids.logo || ids.brand || ids.print) return 'design';
+    if (ids.video) return 'video';
+    if (ids.social) return 'marketing';
+    return 'other';
+  }
+  function typeItems(type) {
+    var saved = readSaved()[type];
+    var src = Array.isArray(saved) && saved.length ? saved.filter(function (x) { return typeof x === 'string'; }) : TYPES[type].items;
+    return src.map(function (l) { return { id: 't' + (++seq), label: l, done: false }; });
+  }
+  function setType(type, auto) {
+    state.ptype = type; state.ptypeAuto = !!auto; state.tcheck = typeItems(type); renderTypeList();
+  }
+  function renderTypeList() {
+    var sel = $('#ptype');
+    if (!sel.options.length) Object.keys(TYPES).forEach(function (k) { sel.appendChild(h('option', { value: k, text: TYPES[k].label })); });
+    sel.value = state.ptype || 'other';
+    $('#ptypeauto').textContent = state.ptypeAuto ? 'Picked from the request' : 'Chosen by you';
+    var root = $('#tlist'); root.textContent = '';
+    (state.tcheck || []).forEach(function (r) {
+      var cb = h('input', { type: 'checkbox', 'aria-label': 'Mark “' + r.label + '” as settled', checked: !!r.done });
+      cb.addEventListener('change', function () { r.done = cb.checked; });
+      var lab = h('div', { class: 'editable', contenteditable: 'true', role: 'textbox', 'aria-label': 'Checklist item', text: r.label });
+      lab.addEventListener('input', function () { r.label = lab.textContent; });
+      lab.addEventListener('paste', function (ev) { ev.preventDefault(); var d = (ev.clipboardData || window.clipboardData).getData('text'); document.execCommand('insertText', false, d); });
+      var del = h('button', { type: 'button', 'aria-label': 'Remove ' + r.label, text: '✕', onclick: function () { state.tcheck = state.tcheck.filter(function (x) { return x !== r; }); renderTypeList(); } });
+      root.appendChild(h('div', { class: 'trow' }, cb, lab, del));
+    });
+    root.appendChild(h('div', { class: 'add' }, h('button', { type: 'button', text: '+ Add item', onclick: function () {
+      state.tcheck.push({ id: 't' + (++seq), label: '', done: false }); renderTypeList();
+      var eds = root.querySelectorAll('.editable'); if (eds.length) eds[eds.length - 1].focus();
+    } })));
+  }
+  $('#ptype').addEventListener('change', function () { setType(this.value, false); });
+  $('#tsave').addEventListener('click', function () {
+    var all = readSaved(); all[state.ptype] = state.tcheck.map(function (r) { return r.label.trim(); }).filter(Boolean);
+    writeSaved(all); toast('Saved as your ' + TYPES[state.ptype].label.toLowerCase() + ' checklist');
+  });
+  $('#treset').addEventListener('click', function () {
+    var all = readSaved(); delete all[state.ptype]; writeSaved(all); setType(state.ptype, state.ptypeAuto); toast('Back to the standard checklist');
+  });
+  function typeChecklistText() {
+    var L = ['PROJECT CHECKLIST (' + TYPES[state.ptype || 'other'].label + ')'];
+    var rows = (state.tcheck || []).filter(function (r) { return r.label.trim(); });
+    if (!rows.length) L.push('- None');
+    rows.forEach(function (r) { L.push('[' + (r.done ? 'x' : ' ') + '] ' + r.label.trim()); });
+    return L.join('\n');
+  }
+
+  // ---------- PDF (print view) ----------
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function pdfHtml() {
+    var date = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    var LT = '\x3C', out = [LT + '!doctype html>' + LT + 'html lang="en">' + LT + 'head>' + LT + 'meta charset="utf-8">' + LT + 'title>Draft project brief' + LT + '/title>' + LT + 'style>',
+      '@page{size:A4;margin:18mm}body{font:11pt/1.5 Helvetica,Arial,sans-serif;color:#1c1f2a;margin:0}',
+      'h1{font-size:20pt;margin:0 0 2pt}h2{font-size:13pt;margin:18pt 0 6pt;padding-bottom:3pt;border-bottom:1.5px solid #4f46e5;break-after:avoid}',
+      '.meta{color:#5b6070;font-size:10pt;margin:0 0 6pt}.draft{border:1px solid #c7c9d3;border-radius:4px;padding:6pt 8pt;font-size:10pt;color:#5b6070}',
+      'ul{margin:0;padding-left:16pt}li{margin:0 0 5pt;break-inside:avoid}q{color:#4b5160;font-style:italic}',
+      '.src{white-space:pre-wrap;background:#f6f7fb;border-radius:4px;padding:8pt;font-size:10pt}',
+      'table{width:100%;border-collapse:collapse;font-size:10pt}td,th{border-bottom:1px solid #e3e5ec;padding:4pt 6pt;text-align:left;vertical-align:top}th{color:#5b6070;font-weight:600}',
+      'table{break-inside:avoid}.box{font-size:12pt;width:16pt}h3{font-size:11pt;margin:8pt 0 3pt}' + LT + '/style>' + LT + '/head>' + LT + 'body>'];
+    out.push('<h1>Project brief</h1><p class="meta">' + esc(date) + ' · ' + esc(TYPES[state.ptype || 'other'].label) + '</p>');
+    out.push('<p class="draft">Draft. Please review before relying on it. Quoted words come from the client\'s own text.</p>');
+    out.push('<h2>Client request</h2><div class="src">' + esc(state.text.trim()) + '</div>');
+    GROUPS.forEach(function (g) {
+      var list = state.items.filter(function (i) { return i.kind === g.k && i.text.trim(); });
+      out.push('<h2>' + esc(g.title) + '</h2>');
+      if (!list.length) { out.push('<p>None.</p>'); return; }
+      out.push('<ul>' + list.map(function (i) {
+        var s = esc(i.text.trim());
+        if (g.k === 'confirmed' && i.quote && i.text.indexOf(i.quote) === -1) s += ' <q>' + esc(i.quote) + '</q>';
+        if (i.unverified) s += ' (unverified, please check)';
+        return '<li>' + s + '</li>';
+      }).join('') + '</ul>');
+    });
+    out.push('<h2>Deliverables checklist</h2><table><tr><th></th><th>Item</th><th>Status</th><th>Detail</th></tr>' + state.checklist.map(function (r) {
+      return '<tr><td class="box">' + (r.done ? '☑' : '☐') + '</td><td>' + esc(r.label) + '</td><td>' + esc(r.status) + '</td><td>' + esc(r.detail) + '</td></tr>';
+    }).join('') + '</table>');
+    out.push('<h2>Project checklist (' + esc(TYPES[state.ptype || 'other'].label) + ')</h2><table>' + (state.tcheck || []).filter(function (r) { return r.label.trim(); }).map(function (r) {
+      return '<tr><td class="box">' + (r.done ? '☑' : '☐') + '</td><td>' + esc(r.label) + '</td></tr>';
+    }).join('') + '</table>');
+    out.push('<h2>Questions for the client</h2>');
+    var qs = state.questions.filter(function (q) { return q.text.trim(); }), n = 0;
+    if (!qs.length) out.push('<p>None.</p>');
+    [1, 2, 3].forEach(function (p) {
+      var g = qs.filter(function (q) { return q.p === p; });
+      if (!g.length) return;
+      out.push('<h3>Priority ' + p + (p === 1 ? ' (needed first)' : p === 2 ? ' (design and content)' : ' (can follow later)') + '</h3><ul style="list-style:none;padding:0">' + g.map(function (q) { n++; return '<li>' + n + '. ' + esc(q.text.trim()) + '</li>'; }).join('') + '</ul>');
+    });
+    out.push(LT + '/body>' + LT + '/html>');
+    return out.join('');
+  }
+  $('#pdf').addEventListener('click', function () {
+    if (!state.text) return;
+    var html = pdfHtml();
+    var f = h('iframe', { 'aria-hidden': 'true', title: 'Print view', style: 'position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0' });
+    f.onload = function () {
+      try { f.contentWindow.focus(); f.contentWindow.print(); toast('In the print window, choose “Save as PDF”'); }
+      catch (e) { toast('Printing is blocked here. Use Download Markdown instead.'); }
+      setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 60000);
+    };
+    f.srcdoc = html; document.body.appendChild(f);
+  });
+  window.__pdfHtml = pdfHtml;
+
+  // ---------- client reply, changes and version history ----------
+  function setRerr(m) { var e = $('#rerr'); if (e) e.textContent = m; }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function counts(items) { var c = { confirmed: 0, unclear: 0, missing: 0 }; items.forEach(function (i) { c[i.kind]++; }); return c; }
+  function snapshot(label) {
+    state.versions.push({ n: state.versions.length + 1, label: label, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      text: state.text, items: clone(state.items), checklist: clone(state.checklist), questions: clone(state.questions), counts: counts(state.items) });
+  }
+  function low(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function diffVersions(a, b) {
+    var d = { rows: [], added: [], resolved: [], answered: [], fresh: [], open: 0 };
+    var old = {}; a.checklist.forEach(function (r) { old[low(r.label)] = r.status; });
+    b.checklist.forEach(function (r) { var o = old[low(r.label)]; if (o && o !== r.status) d.rows.push({ label: r.label, from: o, to: r.status }); });
+    var oq = {}; a.items.filter(function (i) { return i.kind === 'confirmed' && i.quote; }).forEach(function (i) { oq[low(i.quote)] = 1; });
+    b.items.forEach(function (i) { if (i.kind === 'confirmed' && i.quote && !oq[low(i.quote)]) d.added.push(i); });
+    var nu = {}; b.items.filter(function (i) { return i.kind === 'unclear' && i.quote; }).forEach(function (i) { nu[low(i.quote)] = 1; });
+    a.items.forEach(function (i) { if (i.kind === 'unclear' && i.quote && !nu[low(i.quote)] && !b.items.some(function (x) { return x.kind === 'confirmed' && low(x.quote).indexOf(low(i.quote)) !== -1; })) d.resolved.push(i); });
+    var nq = {}; b.questions.forEach(function (q) { nq[low(q.text)] = 1; });
+    var oqs = {}; a.questions.forEach(function (q) { oqs[low(q.text)] = 1; if (!nq[low(q.text)]) d.answered.push(q); });
+    b.questions.forEach(function (q) { if (!oqs[low(q.text)]) d.fresh.push(q); });
+    d.open = b.questions.length;
+    return d;
+  }
+  function renderChanges(d, label) {
+    var box = $('#changes'); box.textContent = '';
+    box.appendChild(h('h3', { text: 'What changed after ' + label }));
+    function list(title, arr, fmt) {
+      if (!arr.length) return;
+      box.appendChild(h('p', { class: 'sub', text: title, style: 'margin:8px 0 2px' }));
+      var ul = h('ul'); arr.slice(0, 8).forEach(function (x) { var li = h('li'); fmt(x).forEach(function (c) { li.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); ul.appendChild(li); }); box.appendChild(ul);
+    }
+    list('Checklist rows updated', d.rows, function (r) { return [r.label + ': ', h('span', { class: 'chg-from', text: r.from + ' → ' }), r.to]; });
+    list('Newly confirmed, with the client\'s own words', d.added, function (i) { return [i.text + ' ', h('q', { text: i.quote })]; });
+    list('No longer unclear', d.resolved, function (i) { return ['“' + i.quote + '”']; });
+    list('Questions answered', d.answered, function (q) { return [q.text]; });
+    list('New questions raised by the reply', d.fresh, function (q) { return [q.text]; });
+    if (!d.rows.length && !d.added.length && !d.resolved.length && !d.answered.length) box.appendChild(h('p', { text: 'The reply did not settle anything yet. Nothing moved.' }));
+    box.appendChild(h('p', { class: 'sub', style: 'margin-top:8px', text: d.open + ' question' + (d.open === 1 ? '' : 's') + ' still open.' }));
+  }
+  function renderHistory() {
+    var box = $('#history'); box.textContent = '';
+    if (state.versions.length < 2) return;
+    box.appendChild(h('h3', { text: 'Versions' }));
+    state.versions.forEach(function (v, idx) {
+      var cur = idx === state.versions.length - 1 || v.current;
+      box.appendChild(h('div', { class: 'hist' },
+        h('span', { class: 'grow', text: 'v' + v.n + ' · ' + v.label + ' · ' + v.time + ' · ' + v.counts.confirmed + ' confirmed, ' + v.counts.unclear + ' unclear, ' + v.counts.missing + ' missing' }),
+        h('button', { class: 'chip', type: 'button', text: 'View this version', onclick: function () { restore(v); } })));
+    });
+  }
+  function restore(v) {
+    state.text = v.text; state.items = clone(v.items); state.checklist = clone(v.checklist); state.questions = clone(v.questions); state.active = null;
+    renderAll(); toast('Showing v' + v.n);
+  }
+  $('#sampleReply').addEventListener('click', function () { $('#reply').value = REPLIES[lastSample] || REPLIES[0]; setRerr(''); });
+  $('#applyReply').addEventListener('click', function () {
+    var rp = $('#reply').value.trim();
+    if (!state.text) { setRerr('Draft a brief first.'); return; }
+    if (rp.length < 10) { setRerr('Please paste the client\'s reply first (at least 10 characters).'); return; }
+    var base = state.text;
+    var n = state.replies + 1;
+    var combined = base + '\n\n--- Client reply ' + n + ' ---\n' + rp;
+    if (combined.length > BriefEngine.MAX) { setRerr('The request plus replies is ' + combined.length + ' characters. The limit is ' + BriefEngine.MAX + '. Please shorten the reply.'); return; }
+    if (state.items.some(function (i) { return i.edited || i.group === 'user'; }) &&
+      !window.confirm('Applying the reply re-reads everything, so your edits and added items will be reset. You can still open the earlier version from the version list. Continue?')) return;
+    setRerr('');
+    var btn = $('#applyReply'); btn.disabled = true; btn.textContent = 'Applying…';
+    analyse(combined).then(function (out) {
+      btn.disabled = false; btn.textContent = 'Apply reply';
+      if (!out) return;
+      var prev = { items: state.items, checklist: state.checklist, questions: state.questions };
+      state.items = out.r.items; state.checklist = out.r.checklist; state.questions = out.r.questions; state.text = combined; state.active = null; state.replies = n;
+      snapshot('Client reply ' + n);
+      var cur = state.versions[state.versions.length - 1];
+      $('#mode').textContent = out.mode;
+      if (state.ptypeAuto) { var nt = detectType(state.items, state.text); if (nt !== state.ptype) setType(nt, true); }
+      renderAll(); renderChanges(diffVersions(prev, cur), 'client reply ' + n); renderHistory();
+      $('#reply').value = '';
+      document.getElementById('changes').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   });
 
   // ---------- rendering ----------
-  function renderAll() { renderStatus(); renderSource(); renderBrief(); renderChecklist(); renderQuestions(); }
+  function renderAll() { renderStatus(); renderSource(); renderBrief(); renderChecklist(); renderQuestions(); renderHistory(); }
 
   function renderStatus() {
     var conf = state.items.filter(function (i) { return i.kind === 'confirmed' && i.quote && !i.edited; });
@@ -718,6 +1064,8 @@ body[data-view="app"] #authview,body[data-view="app"] #setupview{display:none}
     L.push('DELIVERABLES CHECKLIST');
     if (!state.checklist.length) L.push('- None');
     state.checklist.forEach(function (r) { L.push('[' + (r.done ? 'x' : ' ') + '] ' + r.label.trim() + ' | ' + r.status + (r.detail.trim() ? ' | ' + r.detail.trim() : '')); });
+    L.push('');
+    L.push(typeChecklistText());
     L.push('');
     L.push(questionsText());
     return L.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';

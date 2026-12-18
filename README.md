@@ -44,3 +44,30 @@ Privacy: with AI mode on, the pasted text goes to Google's Gemini API. With it o
 leaves the browser.
 
 Tests: `node test.js`, `node test_ai.js`, `node test_api.js`.
+
+
+## Client-reply review
+
+Below the questions, paste the client's answers and click "Apply reply". The reply is added to the
+original text under a "Client reply N" marker and the whole text is analysed again, so every new
+Confirmed item carries a quote taken from the client's own words and is checked like any other.
+The page then lists what changed (checklist rows, newly confirmed items, questions answered, new
+questions) and keeps a version list so an earlier version can be viewed. Edits you made by hand are
+reset when a reply is applied (you are asked first); earlier versions stay in the list.
+
+Samples: law-firm site, online store, gym app, product video, messy email, one-liner and quick store. "Try a sample
+reply" fills a matching client answer.
+
+Tests: `node test.js`, `node test_ai.js`, `node test_api.js`, `node test_reply.js`.
+
+
+## Project-type checklists and export
+
+After a brief is drafted, the "Project checklist" panel shows a fixed checklist for the kind of
+project: website, mobile app, design work, video, marketing or other. The type is picked from the
+request (and can be changed). Items can be edited, added, removed and ticked. "Save as my default"
+keeps the customised list for that type in this browser (localStorage); "Reset to standard" restores
+the built-in list.
+
+Export: "Copy brief" and "Download Markdown" include the project checklist. "Save as PDF" opens the
+browser's print window with a clean print layout; choose "Save as PDF" there.

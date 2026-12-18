@@ -14,10 +14,10 @@ var BriefEngine = (function () {
     { id: 'landing', re: /\blanding pages?\b/i, text: 'A landing page is requested', row: 'Landing page' },
     { id: 'portfolio', re: /\bportfolio(?:\s+(?:web ?site|site))?\b/i, text: 'A portfolio is requested', row: 'Portfolio' },
     { id: 'webapp', re: /\bweb ?apps?\b|\bweb application\b|\bsaas\b/i, text: 'A web application is requested', row: 'Web application' },
-    { id: 'website', re: /\bweb ?sites?\b|\bwebpage\b/i, text: 'A website is requested', row: 'Website' },
+    { id: 'website', skipBefore: /\b(?:for|on|to|in)\s+(?:our|your|the|my|their)\s+(?:(?:existing|current)\s+)?$/i, re: /\bweb ?sites?\b|\bwebpage\b/i, text: 'A website is requested', row: 'Website' },
     { id: 'mobileapp', re: /\b(?:mobile|android|ios|iphone|native)\s+apps?\b|(?<!web )\bapps?\b(?!\s*store)/i, text: 'A mobile app is requested', row: 'Mobile app' },
     { id: 'dashboard', re: /\bdashboards?\b/i, text: 'A dashboard is requested', row: 'Dashboard' },
-    { id: 'logo', re: /\blogos?\b/i, text: 'A logo is requested', row: 'Logo' },
+    { id: 'logo', skipBefore: /\b(?:have|has|got|with|use|using|provide|providing|supply|send|attach(?:ed)?)\s+(?:our|my|the|a|an)?\s*(?:(?:existing|current|own)\s+)?$/i, re: /\blogos?\b/i, text: 'A logo is requested', row: 'Logo' },
     { id: 'brand', re: /\bbrand(?:ing)?\s+(?:identity|guidelines?|kit|design)\b|\bbranding\b/i, text: 'Branding / brand identity is requested', row: 'Brand identity' },
     { id: 'print', re: /\b(?:poster|flyer|brochure|banner|business card|leaflet)s?\b/i, text: 'A printed or graphic piece is requested', row: 'Poster / flyer / print piece' },
     { id: 'video', re: /\b(?:(?:promo|explainer|intro) )?videos?\b|\banimations?\b|\breels?\b/i, text: 'A video or animation is requested', row: 'Video / animation' },
@@ -269,10 +269,23 @@ var BriefEngine = (function () {
       var m = execOnce(d.re, text);
       if (!m) return;
       if (isDel && overlaps(m.s, m.e, taken)) return;
-      var ns = negStart(m.s);
+      if (d.skipBefore && d.skipBefore.test(text.slice(Math.max(0, m.s - 30), m.s))) return;
+      var ns = negStart(m.s), ne = m.e;
+      if (ns === -1) { // a later "no <same thing>" in the same sentence, for example "Payments are handled separately, so no payment features are needed"
+        var sn = null, k;
+        for (k = 0; k < sents.length; k++) if (m.s >= sents[k].s && m.s < sents[k].e) { sn = sents[k]; break; }
+        if (sn) {
+          var rest = text.slice(m.e, sn.e), nm = new RegExp(NEG.source, 'i').exec(rest);
+          if (nm) {
+            var after = rest.slice(nm.index), m2 = d.re.exec(after.slice(0, 40));
+            d.re.lastIndex = 0;
+            if (m2) { ns = m.e + nm.index; ne = ns + m2.index + m2[0].length; }
+          }
+        }
+      }
       if (ns !== -1) {
-        var q = text.slice(ns, m.e);
-        add({ kind: 'unclear', group: 'negation', cat: 'negation', p: 2, text: 'Possible exclusion: “' + q + '”', quote: q, ranges: [[ns, m.e]],
+        var q = text.slice(ns, ne);
+        add({ kind: 'unclear', group: 'negation', cat: 'negation', p: 2, text: 'Possible exclusion: “' + q + '”', quote: q, ranges: [[ns, ne]],
           why: 'A negative statement can be misread, so it is not treated as confirmed.',
           question: 'You wrote “' + q + '”. Should this be left out completely, or only for now?' });
         return;
